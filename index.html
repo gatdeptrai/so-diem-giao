@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sổ điểm giao</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: bare minimum, one-handed, readable in the sun.
+   IDEA: a shipper's pocket notebook + today's numbered route card.
+   PICTURE: the working card at the top of each tab (scan orders / save a spot).
+   COLOUR and TYPE: asphalt ink, white paper, field-green accent; Be Vietnam Pro.
+   LAYOUT: one column, two tabs, big buttons. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f1ec,#15171a);--card:light-dark(#ffffff,#1f2226);--ink:light-dark(#1b1d20,#eef0f2);
+--mute:light-dark(#62666c,#a3a8ae);--line:light-dark(#dcd8cf,#33373c);--acc:#15803d;--accInk:#ffffff;
+--ok:light-dark(#1d7a46,#5fd08f);--warn:light-dark(#b3261e,#ff8a80);--soft:light-dark(#e9f6ee,#16261c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:640px;margin:0 auto;padding:12px max(4vw,14px) 60px}
+h1{font-size:clamp(24px,6vw,30px);line-height:1.05;margin:4px 0 12px;font-weight:800}
+.tabs{display:flex;gap:6px;margin-bottom:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px}
+.tabs button{flex:1;border:0;background:none;min-height:44px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--card)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px;box-shadow:0 2px 0 var(--line)}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+input,textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;min-height:46px}
+textarea{min-height:100px;resize:vertical}
+input:focus,textarea:focus,button:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.msg{font-size:13px;color:var(--mute);margin:4px 0 0}.msg.ok{color:var(--ok);font-weight:600}.msg.bad{color:var(--warn);font-weight:600}
+button,.btn{font:inherit;font-weight:700;font-size:15px;min-height:46px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);padding:10px 14px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+button:disabled{opacity:.6;cursor:default}
+[hidden]{display:none!important}
+.pri{background:var(--acc);border-color:var(--acc);color:var(--accInk)}
+.full{width:100%}
+.row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.row>*{flex:1 1 120px}
+details{margin-top:6px;font-size:14px}summary{cursor:pointer;color:var(--acc);font-weight:600;min-height:30px}
+details ol{margin:4px 0 0;padding-left:20px}
+h2{font-size:18px;margin:0 0 8px;font-weight:800}
+.item{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--acc);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.info{white-space:pre-wrap;overflow-wrap:anywhere}
+.meta{color:var(--mute);font-size:13px;margin-top:4px}
+.acts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}.acts>*{flex:1 1 auto;font-size:14px;min-height:44px;padding:8px}
+.del{color:var(--warn)}
+.empty{text-align:center;color:var(--mute);padding:24px 10px}
+#q{margin-bottom:10px}
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:2px dashed var(--acc);background:var(--soft);border-radius:14px;padding:22px 12px;text-align:center;cursor:pointer;font-weight:700;min-height:110px}
+.drop small{font-weight:400;color:var(--mute);font-size:13px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.stop{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}
+.stop.done{opacity:.55}
+.num{width:40px;height:40px;border-radius:50%;background:var(--acc);color:var(--accInk);font-weight:800;display:flex;align-items:center;justify-content:center;font-size:17px}
+.stop.done .num{background:var(--line);color:var(--ink)}
+.nm{font-weight:800}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid var(--line);margin-top:4px}
+.tag.so{color:var(--ok);border-color:currentColor}.tag.est{color:var(--acc);border-color:currentColor}.tag.no{color:var(--mute)}
+.legs{display:grid;gap:8px;margin:10px 0 14px}
+.paste{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.paste input{flex:1 1 180px}
+.modal{position:fixed;inset:0;background:rgb(0 0 0/.5);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal.on{display:flex}.modal .card{max-width:400px;width:100%}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20;max-width:90vw;text-align:center}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Sổ điểm giao</h1>
+<div class="tabs" role="tablist">
+  <button type="button" role="tab" id="tabShift" aria-selected="true">Ca hôm nay</button>
+  <button type="button" role="tab" id="tabBook" aria-selected="false">Sổ khách</button>
+</div>
+
+<!-- ============ CA HÔM NAY ============ -->
+<section id="vShift">
+  <div class="card" id="scanCard">
+    <div id="dropLbl">
+      <label class="drop">Chụp ảnh đơn
+        <small>Mở camera để chụp nhãn đơn. Chụp xong bấm lại để chụp thêm đơn khác.</small>
+        <input type="file" id="cam" accept="image/*" capture="environment">
+      </label>
+      <label class="btn full" style="margin-top:8px;position:relative">Chọn ảnh có sẵn (ảnh chụp màn hình app GHTK)
+        <input type="file" id="pics" accept="image/*" multiple style="position:absolute;opacity:0;width:1px;height:1px">
+      </label>
+    </div>
+    <p class="msg" id="picMsg"></p>
+    <button type="button" id="clearPics" hidden style="min-height:36px;font-size:13px;padding:4px 10px">Bỏ các ảnh đã chọn</button>
+    <div class="row"><button type="button" class="pri" id="ocrBtn" hidden>Đọc chữ trong ảnh</button></div>
+    <label for="orderText">Danh sách đơn (mỗi dòng 1 đơn, sửa lại nếu đọc sai)</label>
+    <textarea id="orderText" placeholder="Nguyễn Văn A - 12 Lê Lợi, P. Bến Nghé, Q.1&#10;Trần Thị B - 45/3 Hai Bà Trưng, Q.3"></textarea>
+    <div class="row"><button type="button" class="pri" id="readBtn">Xếp tuyến</button></div>
+    <p class="msg" id="readMsg"></p>
+  </div>
+
+  <div id="routeBox" hidden>
+    <h2>Tuyến giao <span class="meta" id="routeSum"></span></h2>
+    <p class="msg" id="startMsg"></p>
+    <div class="legs" id="legs"></div>
+    <div id="stops"></div>
+    <div class="row"><button type="button" id="reRoute">Xếp lại từ chỗ tôi đứng</button><button type="button" class="del" id="endShift">Kết thúc ca</button></div>
+  </div>
+</section>
+
+<!-- ============ SỔ KHÁCH ============ -->
+<section id="vBook" hidden>
+<form class="card" id="f" autocomplete="off">
+  <label for="info" style="margin-top:0">Thông tin khách</label>
+  <textarea id="info" placeholder="Chị Lan, 12 Lê Lợi P. Bến Nghé. Hẻm cổng xanh, gọi trước 10 phút."></textarea>
+  <label for="loc">Vị trí Google Maps <span class="msg" style="font-weight:400">(tự lấy khi bạn nhập và lưu)</span></label>
+  <input id="loc" placeholder="Để trống là tự lấy, hoặc dán tọa độ / link Maps">
+  <p id="locmsg" class="msg"></p>
+  <details><summary>Cách copy vị trí từ Google Maps</summary>
+    <ol><li>Mở Google Maps, nhấn giữ lên chấm xanh.</li><li>Chạm vào tọa độ hiện ra để copy (hoặc Chia sẻ, Sao chép link).</li><li>Quay lại đây, nhấn giữ ô Vị trí và chọn Dán.</li></ol>
+  </details>
+  <div class="row"><button type="submit" class="pri" id="save">Lưu</button><button type="button" id="cancel" hidden>Hủy sửa</button></div>
+</form>
+<h2>Đã lưu <span id="count" class="meta"></span></h2>
+<input id="q" type="search" placeholder="Tìm khách (gõ có dấu hay không đều được)">
+<div id="list"></div>
+<div class="card" style="margin-top:16px">
+  <h2>Sao lưu sổ khách</h2>
+  <p class="msg">Sổ chỉ nằm trên điện thoại này. Thỉnh thoảng bấm Sao lưu rồi dán vào Zalo "Cloud của tôi" để giữ.</p>
+  <div class="row"><button type="button" id="backup">Sao lưu (copy)</button><button type="button" id="restoreOpen">Khôi phục</button></div>
+  <div id="restoreBox" hidden>
+    <label for="restoreText">Dán bản sao lưu vào đây</label>
+    <textarea id="restoreText"></textarea>
+    <div class="row"><button type="button" class="pri" id="restoreGo">Khôi phục</button></div>
+  </div>
+</div>
+<p class="meta" id="status">Sổ lưu trên điện thoại này.</p>
+</section>
+</div>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mtxt">
+  <div class="card"><p id="mtxt" style="margin:0 0 14px;font-weight:600"></p>
+  <div class="row"><button type="button" id="mno">Không</button><button type="button" class="pri" id="myes">Đồng ý</button></div></div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const LS="sdg-points-v1",LS_SHIFT="sdg-shift-v1";
+let items=[],col=null,editId=null,sampleFn=null,imgOK=false;
+
+function toast(m){const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("on"),2600)}
+let onYes=null;
+function ask(text,yes,cb){$("mtxt").textContent=text;$("myes").textContent=yes;onYes=cb;$("modal").classList.add("on");$("mno").focus()}
+$("mno").addEventListener("click",()=>{$("modal").classList.remove("on");onYes=null});
+$("myes").addEventListener("click",()=>{const f=onYes;onYes=null;$("modal").classList.remove("on");if(f)f()});
+
+/* ---------- tabs ---------- */
+function showTab(shift){$("vShift").hidden=!shift;$("vBook").hidden=shift;$("tabShift").setAttribute("aria-selected",shift);$("tabBook").setAttribute("aria-selected",!shift)}
+$("tabShift").addEventListener("click",()=>showTab(true));
+$("tabBook").addEventListener("click",()=>{showTab(false);render()});
+
+/* ---------- helpers ---------- */
+function parseLoc(s){
+  s=(s||"").trim(); if(!s) return null;
+  let m=s.match(/(\d{1,3})°\s*(\d{1,2})'\s*([\d.]+)"?\s*([NS])[\s,]+(\d{1,3})°\s*(\d{1,2})'\s*([\d.]+)"?\s*([EW])/i),lat,lng;
+  if(m){lat=(+m[1]+m[2]/60+m[3]/3600)*(/s/i.test(m[4])?-1:1);lng=(+m[5]+m[6]/60+m[7]/3600)*(/w/i.test(m[8])?-1:1)}
+  else{
+    m=s.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||s.match(/[?&](?:q|query|destination|ll|center)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i)||s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)||s.match(/(-?\d{1,2}\.\d{2,})\s*,\s*(-?\d{1,3}\.\d{2,})/);
+    if(m){lat=+m[1];lng=+m[2]}
+  }
+  if(lat==null||isNaN(lat)||isNaN(lng)||Math.abs(lat)>90||Math.abs(lng)>180) return null;
+  return {lat:+lat.toFixed(6),lng:+lng.toFixed(6)};
+}
+const isLink=s=>/^https:\/\/\S+$/i.test((s||"").trim());
+const fmtT=t=>{const d=new Date(t);return d.toLocaleDateString("vi-VN")+" "+d.toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"})};
+const infoOf=it=>it.info!=null?it.info:[it.name,it.phone,it.addr,(it.tags||[]).join(", "),it.note].filter(Boolean).join("\n");
+const norm=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/đ/g,"d");
+const squash=s=>s.replace(/[\s.\-,]/g,"");
+const okNum=(a,b)=>typeof a==="number"&&typeof b==="number"&&isFinite(a)&&isFinite(b)&&Math.abs(a)<=90&&Math.abs(b)<=180;
+function km(a,b){const R=6371,r=x=>x*Math.PI/180,dl=r(b.lat-a.lat),dg=r(b.lng-a.lng);
+  const h=Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const fmtD=d=>d<1?Math.round(d*1000)+" m":d.toFixed(1).replace(".",",")+" km";
+
+/* ---------- GPS (works only where the browser allows it) ---------- */
+/* getPos(true) = the shipper pressed a button: always ask again, even after an earlier refusal.
+   Precise GPS first; if it times out (indoors, weak signal) fall back to a quicker, rougher fix. */
+let gpsBlocked=false,gpsJob=null,gpsErr="";
+const inClaude=typeof window.claude!=="undefined";
+function getPos(force){
+  if(!navigator.geolocation){gpsErr="none";return Promise.resolve(null)}
+  if(!window.isSecureContext){gpsErr="https";return Promise.resolve(null)}
+  if(gpsBlocked&&!force) return Promise.resolve(null);
+  if(gpsJob) return gpsJob;
+  const once=opts=>new Promise(res=>{try{navigator.geolocation.getCurrentPosition(p=>res({p}),e=>res({e:e||{code:1}}),opts)}catch(e){res({e:{code:1}})}});
+  gpsJob=(async()=>{
+    let r=await once({enableHighAccuracy:true,timeout:15000,maximumAge:30000});
+    if(r.e&&r.e.code!==1) r=await once({enableHighAccuracy:false,timeout:10000,maximumAge:300000});
+    gpsJob=null;
+    if(r.p){gpsBlocked=false;gpsErr="";const c=r.p.coords;
+      return {lat:+c.latitude.toFixed(6),lng:+c.longitude.toFixed(6),acc:Math.round(c.accuracy),v:c.latitude.toFixed(6)+", "+c.longitude.toFixed(6)}}
+    if(r.e.code===1){gpsBlocked=true;gpsErr="denied"}else gpsErr="weak";
+    return null;
+  })();
+  return gpsJob;
+}
+function gpsWhy(){
+  if(gpsErr==="denied") return inClaude?"Trong Claude không lấy được vị trí. Muốn tự lấy, hãy dùng bản riêng (github.io).":"Chrome đang chặn vị trí: bấm biểu tượng bên trái địa chỉ web, chọn Quyền, Vị trí, Cho phép, rồi tải lại trang.";
+  if(gpsErr==="weak") return "Chưa bắt được GPS. Bật Vị trí trên điện thoại, ra chỗ thoáng rồi bấm Thử lại GPS.";
+  if(gpsErr==="https") return "Hãy mở app bằng địa chỉ https (link github.io), không mở file trực tiếp.";
+  return "Điện thoại này không hỗ trợ lấy vị trí.";
+}
+
+/* ================= SỔ KHÁCH ================= */
+function locFeedback(){
+  const v=$("loc").value,p=parseLoc(v),m=$("locmsg");
+  if(!v.trim()){m.className="msg";m.textContent="";return}
+  if(p){m.className="msg ok";m.textContent="✓ Đã có vị trí"}
+  else if(isLink(v)){m.className="msg ok";m.textContent="✓ Đã có link bản đồ"}
+  else{m.className="msg bad";m.textContent="Chưa đọc được. Dán dạng 10.77612, 106.70098 hoặc link Maps"}
+}
+$("loc").addEventListener("input",locFeedback);
+/* exact spot if saved; else the saved Maps link; else let Google Maps search the address text */
+function mapUrl(it){
+  if(it.lat!=null) return `https://www.google.com/maps/search/?api=1&query=${it.lat},${it.lng}`;
+  if(isLink(it.link)) return it.link;
+  const lines=infoOf(it).split("\n").map(s=>s.trim()).filter(Boolean);
+  const addr=it.addrKey&&lines.length>1?lines[lines.length-1]:(lines.find(l=>/\d/.test(l))||"");   /* a line with a house number = an address */
+  return addr?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr.slice(0,160))}`:"";
+}
+
+function render(){
+  const q=norm($("q").value.trim()),qs=squash(q);
+  const match=it=>{const h=norm(infoOf(it));return h.includes(q)||(qs&&squash(h).includes(qs))};
+  const rows=items.filter(it=>!q||match(it)).sort((a,b)=>(b.t||0)-(a.t||0));
+  $("count").textContent=items.length?`(${items.length})`:"";
+  if(!items.length){$("list").innerHTML=`<div class="empty">Chưa có khách nào.<br>Giao xong ở tab Ca hôm nay, khách sẽ tự vào sổ.</div>`;return}
+  if(!rows.length){$("list").innerHTML=`<div class="empty">Không tìm thấy.</div>`;return}
+  $("list").innerHTML=rows.map(it=>{const u=mapUrl(it);
+    return `<article class="item"><div class="info">${esc(infoOf(it)||"(Chưa ghi thông tin)")}</div>
+      <div class="meta">${it.lat!=null?"Có vị trí · ":"Chưa có vị trí · "}${esc(fmtT(it.t))}</div>
+      <div class="acts">${u?`<a class="btn pri" href="${esc(u)}" target="_blank" rel="noopener">${it.lat!=null||isLink(it.link)?"Mở Google Maps":"Tìm trên Google Maps"}</a>`:""}
+        <button type="button" data-a="edit" data-id="${esc(it.id)}">Sửa</button>
+        <button type="button" class="del" data-a="del" data-id="${esc(it.id)}">Xóa</button></div></article>`}).join("");
+}
+function saveLocal(){try{localStorage.setItem(LS,JSON.stringify(items))}catch(e){}}
+function loadLocal(){try{const v=JSON.parse(localStorage.getItem(LS)||"[]");if(Array.isArray(v))items=v}catch(e){}}
+async function putItem(it){
+  const i=items.findIndex(x=>x.id===it.id); if(i>=0) items[i]=it; else items.push(it);
+  render(); saveLocal();
+  if(col){try{await col.doc(it.id).set(it)}catch(e){toast(e&&e.code==="quota_exceeded"?"Sổ đã đầy, hãy xóa bớt khách cũ":"Chưa lưu lên mạng được, đã giữ trên máy này")}}
+}
+async function removeItem(id){
+  items=items.filter(x=>x.id!==id); render(); saveLocal();
+  if(col){try{await col.doc(id).delete()}catch(e){toast("Chưa xóa trên mạng được, thử lại sau")}}
+}
+const newId=()=>"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function resetForm(){$("f").reset();editId=null;$("save").textContent="Lưu";$("cancel").hidden=true;locFeedback()}
+function autoFill(r){
+  if(r&&!$("loc").value.trim()){$("loc").value=r.v;locFeedback();$("locmsg").textContent=`✓ Đã tự lấy vị trí (sai số khoảng ${r.acc} m)`}
+  else if(!r&&gpsErr&&!$("loc").value.trim()){const m=$("locmsg");m.className="msg bad";m.textContent=gpsWhy()+" Hoặc dán vị trí từ Google Maps."}
+}
+const prefetch=()=>{if(!$("loc").value.trim()&&!editId) getPos().then(autoFill)};
+$("info").addEventListener("focus",prefetch);
+$("info").addEventListener("input",prefetch);
+$("f").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const info=$("info").value.trim();
+  if(!$("loc").value.trim()&&!info){toast("Chưa nhập thông tin khách");return}
+  if(!$("loc").value.trim()&&!editId){const b=$("save");b.disabled=true;b.textContent="Đang lấy vị trí…";autoFill(await getPos(true));b.disabled=false;b.textContent="Lưu"}
+  const v=$("loc").value.trim(),p=parseLoc(v);
+  const old=editId?items.find(x=>x.id===editId):null;
+  putItem({...(old||{}),id:editId||newId(),info,locText:v,lat:p?p.lat:null,lng:p?p.lng:null,link:!p&&isLink(v)?v:"",t:old?old.t:Date.now()});
+  toast(old?"Đã cập nhật":(v?"Đã lưu kèm vị trí":"Đã lưu (chưa có vị trí)")); resetForm();
+});
+$("cancel").addEventListener("click",resetForm);
+$("list").addEventListener("click",e=>{
+  const b=e.target.closest("button[data-a]"); if(!b) return;
+  const it=items.find(x=>x.id===b.dataset.id); if(!it) return;
+  if(b.dataset.a==="edit"){
+    editId=it.id;$("loc").value=it.locText||(it.lat!=null?it.lat+", "+it.lng:"");$("info").value=infoOf(it);
+    $("save").textContent="Cập nhật";$("cancel").hidden=false;locFeedback();
+    $("f").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
+  } else ask("Xóa khách này khỏi sổ? Không lấy lại được.","Xóa",()=>{removeItem(it.id);toast("Đã xóa")});
+});
+$("q").addEventListener("input",render);
+
+/* ================= CA HÔM NAY ================= */
+let shift=null;
+const STOP=new Set("so duong pho phuong quan huyen xa tinh thanh tp p q tx tt hem ngo ngach kiet kp khu to ap thon viet nam hcm".split(" "));
+/* words that identify a street/name; ward & district numbers (P.6, Q3, quận 3) are written too many ways, so they are left out */
+const toks=s=>norm(s).split(/[^a-z0-9/]+/).filter(t=>t&&!STOP.has(t)&&!/^[pq]?\d+$/.test(t));
+const houseNo=s=>{const m=norm(s).match(/\d+[a-z]?(?:\/\d+[a-z]?)*/);return m?m[0]:""};
+const allToks=s=>new Set(norm(s).split(/[^a-z0-9/]+/).filter(Boolean));
+
+/* find a saved customer whose address matches this order (phone is masked in GHTK, so match on address + name) */
+function findSaved(o){
+  const key=norm(o.addr).trim();let best=null,bs=0;
+  const ot=toks(o.addr),hn=houseNo(o.addr),nt=toks(o.name);
+  for(const it of items){
+    if(it.addrKey&&it.addrKey===key) return it;
+    const src=(it.addrKey||"")+" "+infoOf(it),ht=new Set(toks(src));
+    if(hn&&!allToks(src).has(hn)) continue;
+    if(!ot.length) continue;
+    let hit=ot.filter(t=>ht.has(t)).length/ot.length;
+    if(nt.length&&nt.every(t=>ht.has(t))) hit+=.15;
+    if(hit>bs){bs=hit;best=it}
+  }
+  return bs>=.7?best:null;
+}
+
+/* nearest-neighbour then 2-opt, open path from start */
+function optimise(start,pts){
+  if(pts.length<2) return pts.slice();
+  const rest=pts.slice(),path=[];let cur=start||rest[0];
+  if(!start){path.push(rest.shift())}
+  while(rest.length){let bi=0,bd=1e9;rest.forEach((p,i)=>{const d=km(cur,p);if(d<bd){bd=d;bi=i}});cur=rest.splice(bi,1)[0];path.push(cur)}
+  const nodes=start?[start,...path]:path,fixed=start?1:0,D=(a,b)=>km(nodes[a],nodes[b]);
+  let improved=true,guard=0;
+  while(improved&&guard++<60){improved=false;
+    for(let i=fixed;i<nodes.length-1;i++)for(let k=i+1;k<nodes.length;k++){
+      const a=i-1,b=k+1;
+      const before=(a>=0?D(a,i):0)+(b<nodes.length?D(k,b):0),after=(a>=0?D(a,k):0)+(b<nodes.length?D(i,b):0);
+      if(after+1e-9<before){const seg=nodes.slice(i,k+1).reverse();nodes.splice(i,seg.length,...seg);improved=true}
+    }}
+  return start?nodes.slice(1):nodes;
+}
+
+const target=s=>s.src==="so"?`${s.lat},${s.lng}`:s.addr;   /* saved point = exact coords; otherwise let Google find the address */
+const enc=encodeURIComponent;
+function legs(order){
+  const out=[];
+  for(let i=0;i<order.length;i+=10){
+    const part=order.slice(i,i+10),dest=part[part.length-1],wps=part.slice(0,-1);
+    let u=`https://www.google.com/maps/dir/?api=1&travelmode=two-wheeler&destination=${enc(target(dest))}`;
+    if(i>0) u+=`&origin=${enc(target(order[i-1]))}`;
+    if(wps.length) u+=`&waypoints=${wps.map(s=>enc(target(s))).join("%7C")}`;
+    out.push({from:i+1,to:i+part.length,u});
+  }
+  return out;
+}
+
+function saveShift(){try{localStorage.setItem(LS_SHIFT,JSON.stringify(shift))}catch(e){}}
+function loadShift(){try{const v=JSON.parse(localStorage.getItem(LS_SHIFT)||"null");if(v&&Array.isArray(v.stops))shift=v}catch(e){}}
+
+function buildRoute(){
+  if(!shift) return;
+  for(const s of shift.stops){
+    const it=s.itemId?items.find(x=>x.id===s.itemId):null;
+    if(it&&it.lat!=null){s.lat=it.lat;s.lng=it.lng;s.src="so"}
+  }
+  const pend=shift.stops.filter(s=>!s.done),done=shift.stops.filter(s=>s.done);
+  const withXY=pend.filter(s=>okNum(s.lat,s.lng)),noXY=pend.filter(s=>!okNum(s.lat,s.lng));
+  const start=shift.start&&okNum(shift.start.lat,shift.start.lng)?shift.start:null;
+  shift.stops=[...done,...optimise(start,withXY),...noXY];
+  saveShift();renderShift();
+}
+
+function renderShift(){
+  const has=shift&&shift.stops.length;
+  $("routeBox").hidden=!has;
+  if(!has) return;
+  const pend=shift.stops.filter(s=>!s.done);
+  const nSo=shift.stops.filter(s=>s.src==="so").length,nEst=shift.stops.filter(s=>s.src==="est").length,nNo=shift.stops.length-nSo-nEst;
+  let dist=0,prev=shift.start&&okNum(shift.start.lat,shift.start.lng)?shift.start:null;
+  for(const s of pend){if(!okNum(s.lat,s.lng))continue;if(prev)dist+=km(prev,s);prev=s}
+  $("routeSum").textContent=`(${pend.length}/${shift.stops.length} đơn còn lại${dist?` · khoảng ${fmtD(dist)} đường chim bay`:""})`;
+  $("startMsg").textContent=shift.start?"Xếp từ chỗ bạn đứng lúc đọc đơn.":"Không lấy được chỗ bạn đứng, tuyến bắt đầu từ điểm đầu tiên.";
+  $("startMsg").className="msg";
+  $("legs").innerHTML=pend.length?legs(pend).map((l,i)=>`<a class="btn ${i===0?"pri":""}" href="${esc(l.u)}" target="_blank" rel="noopener">Mở Google Maps: đơn ${l.from}–${l.to}${pend.length>10?` (chặng ${i+1})`:""}</a>`).join(""):`<div class="msg ok">Đã giao hết. Bấm Kết thúc ca để dọn danh sách.</div>`;
+  let n=0;
+  $("stops").innerHTML=shift.stops.map(s=>{
+    const num=s.done?"✓":++n;
+    const tag=s.src==="so"?`<span class="tag so">Khách cũ · vị trí chuẩn</span>`:s.src==="est"?`<span class="tag est">Vị trí ước lượng</span>`:`<span class="tag no">Chưa rõ vị trí</span>`;
+    const dir=`https://www.google.com/maps/dir/?api=1&travelmode=two-wheeler&destination=${enc(target(s))}`;
+    const it=s.itemId?items.find(x=>x.id===s.itemId):null;
+    const note=it&&it.info&&norm(it.info)!==norm((s.name?s.name+"\n":"")+s.addr)?`<div class="meta">Ghi chú sổ: ${esc(it.info.slice(0,140))}</div>`:"";
+    return `<div class="stop${s.done?" done":""}"><div class="num">${num}</div><div>
+      <div class="nm">${esc(s.name||"Khách")}</div><div class="info">${esc(s.addr)}</div>${tag}${note}
+      ${s.ask?`<div class="msg bad">${esc(s.why||"")}</div><div class="paste"><button type="button" class="pri" data-a="gpsRetry" data-id="${esc(s.id)}">Thử lại GPS</button><input data-paste="${esc(s.id)}" placeholder="Dán vị trí Google Maps (không bắt buộc)"><button type="button" data-a="pasteOk" data-id="${esc(s.id)}">Lưu</button><button type="button" data-a="pasteSkip" data-id="${esc(s.id)}">Bỏ qua</button></div>`:""}
+      <div class="acts">${s.done?`<button type="button" data-a="undo" data-id="${esc(s.id)}">Chưa giao</button>`:`<a class="btn" href="${esc(dir)}" target="_blank" rel="noopener">Chỉ đường</a><button type="button" class="pri" data-a="done" data-id="${esc(s.id)}">Đã giao</button>`}</div>
+    </div></div>`}).join("");
+}
+
+/* when delivered: remember this customer + spot in the book, so next shift is exact */
+async function rememberStop(s,loc){
+  const key=norm(s.addr).trim();
+  let it=s.itemId?items.find(x=>x.id===s.itemId):null;
+  if(!it) it={id:newId(),info:(s.name?s.name+"\n":"")+s.addr,locText:"",lat:null,lng:null,link:"",t:Date.now()};
+  it={...it,addrKey:key};
+  if(loc){it.lat=loc.lat;it.lng=loc.lng;it.locText=loc.lat+", "+loc.lng}
+  s.itemId=it.id;
+  if(loc){s.lat=loc.lat;s.lng=loc.lng;s.src="so"}
+  await putItem(it);
+}
+
+$("stops").addEventListener("click",async e=>{
+  const b=e.target.closest("button[data-a]"); if(!b||!shift) return;
+  const s=shift.stops.find(x=>x.id===b.dataset.id); if(!s) return;
+  const a=b.dataset.a;
+  if(a==="done"){
+    s.done=true;
+    const it=s.itemId?items.find(x=>x.id===s.itemId):null;
+    if(it&&it.lat!=null){await rememberStop(s,null);toast("Đã giao")}
+    else{b.disabled=true;b.textContent="Đang lấy vị trí…";const p=await getPos(true);
+      if(p){await rememberStop(s,p);toast("Đã giao, đã lưu vị trí nhà khách")}
+      else{await rememberStop(s,null);s.ask=true;s.why=gpsWhy();toast("Đã giao, nhưng chưa lấy được vị trí")}}
+  } else if(a==="undo"){s.done=false;s.ask=false}
+  else if(a==="pasteOk"){const inp=document.querySelector(`[data-paste="${CSS.escape(s.id)}"]`),p=parseLoc(inp&&inp.value);
+    if(!p){toast("Chưa đọc được vị trí, thử copy lại từ Google Maps");return}
+    await rememberStop(s,p);s.ask=false;toast("Đã lưu vị trí vào sổ")}
+  else if(a==="pasteSkip"){s.ask=false}
+  else if(a==="gpsRetry"){b.disabled=true;b.textContent="Đang lấy vị trí…";const p=await getPos(true);
+    if(p){await rememberStop(s,p);s.ask=false;toast(`Đã lưu vị trí (sai số khoảng ${p.acc} m)`)}else{s.why=gpsWhy();toast("Vẫn chưa lấy được vị trí")}}
+  saveShift();renderShift();
+});
+
+$("reRoute").addEventListener("click",async()=>{
+  const b=$("reRoute");b.disabled=true;b.textContent="Đang lấy vị trí…";
+  const p=await getPos(true);b.disabled=false;b.textContent="Xếp lại từ chỗ tôi đứng";
+  if(p) shift.start={lat:p.lat,lng:p.lng}; else toast("Không lấy được chỗ bạn đứng, xếp lại theo các điểm đã có");
+  buildRoute();
+});
+$("endShift").addEventListener("click",()=>ask("Kết thúc ca và xóa danh sách đơn hôm nay? Khách đã giao vẫn còn trong sổ.","Kết thúc",()=>{shift=null;try{localStorage.removeItem(LS_SHIFT)}catch(e){};renderShift();toast("Đã kết thúc ca")}));
+
+/* ---------- reading orders: text recognition runs on the phone itself (Tesseract, Vietnamese) ---------- */
+let picFiles=[];
+/* photos add up: each camera shot or gallery pick is appended */
+function showPics(){$("picMsg").className="msg ok";$("picMsg").textContent=picFiles.length?`✓ Đã có ${picFiles.length} ảnh. Chụp thêm, hoặc bấm Đọc chữ trong ảnh.`:"";$("clearPics").hidden=!picFiles.length;$("ocrBtn").hidden=!picFiles.length}
+for(const id of ["cam","pics"]) $(id).addEventListener("change",()=>{picFiles=picFiles.concat([...$(id).files]);$(id).value="";showPics()});
+$("clearPics").addEventListener("click",()=>{picFiles=[];showPics()});
+
+let tessLoad=null,worker=null;
+function loadTess(){
+  if(window.Tesseract) return Promise.resolve();
+  if(tessLoad) return tessLoad;
+  tessLoad=new Promise((res,rej)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";s.onload=res;s.onerror=()=>{tessLoad=null;rej(new Error("load"))};document.head.appendChild(s)});
+  return tessLoad;
+}
+
+/* turn raw recognised text into "Name - address" lines (the shipper checks them before routing) */
+const ADDR=/\b(duong|phuong|quan|huyen|xa|hem|ngo|ngach|kiet|thanh pho|tinh|thi tran|thi xa|ap|thon|khu pho|to dan pho)\b|\b[pq]\s?\.?\s?\d{1,2}\b|\btp\b/;
+function extractOrders(text){
+  const lines=text.split(/\n+/).map(l=>l.replace(/\s+/g," ").trim()).filter(l=>l.length>2);
+  const out=[];
+  for(let i=0;i<lines.length;i++){
+    const n=norm(lines[i]);
+    const looksAddr=(ADDR.test(n)&&/\d/.test(n))||/^\d+[a-z]?(\/\d+[a-z]?)*\s+[a-z]/.test(n)&&ADDR.test(n+" "+norm(lines[i+1]||""));
+    if(!looksAddr) continue;
+    let addr=lines[i];
+    const nx=lines[i+1]?norm(lines[i+1]):"";
+    if(nx&&ADDR.test(nx)&&!/^\d+[a-z]?\s/.test(nx)&&nx.length<60){addr=addr.replace(/[,\s]+$/,"")+", "+lines[i+1];i++}
+    /* name: look back up to 3 lines, skipping masked phones / money lines, never into the previous order */
+    let name="";const floor=out.length?out[out.length-1].used:-1,start=addr===lines[i]?i:i-1;
+    for(let j=start-1;j>floor&&j>=start-3;j--){
+      const pn=norm(lines[j]);
+      if(/\*|^[\d\s.+()-]+$|\b(cod|thu ho|tien|ma don|sdt|dien thoai)\b|\d{3}[.,]\d{3}/.test(pn)) continue;
+      if(lines[j].length<=40&&!/\d/.test(pn)&&!ADDR.test(pn)) name=lines[j].replace(/^(nguoi nhan|người nhận|ten|tên)\s*:?\s*/i,"");
+      break;
+    }
+    out.push({line:(name?name+" - ":"")+addr.replace(/^(dia chi|đia chi|địa chỉ)\s*:?\s*/i,""),used:i});
+  }
+  return out.map(o=>o.line);
+}
+
+$("ocrBtn").addEventListener("click",async()=>{
+  const msg=$("readMsg"),btn=$("ocrBtn");
+  btn.disabled=true;msg.className="msg";
+  try{
+    msg.textContent="Đang tải bộ đọc chữ (lần đầu cần mạng, khoảng 5–15 MB)…";
+    await loadTess();
+    if(!worker) worker=await Tesseract.createWorker("vie",1,{logger:m=>{if(m.status&&m.progress!=null&&/recogn/.test(m.status))msg.textContent=`Đang đọc chữ… ${Math.round(m.progress*100)}%`;else if(m.status&&/load|init/.test(m.status))msg.textContent="Đang chuẩn bị bộ đọc tiếng Việt…"}});
+    let found=[];
+    for(let i=0;i<picFiles.length;i++){
+      msg.textContent=`Đang đọc ảnh ${i+1}/${picFiles.length}…`;
+      const {data}=await worker.recognize(picFiles[i]);
+      found=found.concat(extractOrders(data.text||""));
+    }
+    const box=$("orderText"),cur=box.value.trim();
+    box.value=(cur?cur+"\n":"")+found.join("\n");
+    picFiles=[];showPics();
+    msg.className=found.length?"msg ok":"msg bad";
+    msg.textContent=found.length?`✓ Tìm thấy ${found.length} địa chỉ. Kiểm tra, sửa chỗ sai rồi bấm Xếp tuyến.`:"Không nhận ra địa chỉ nào. Thử chụp thẳng, rõ, đủ sáng, hoặc gõ tay.";
+    box.focus();
+  }catch(e){
+    msg.className="msg bad";
+    msg.textContent=e&&e.message==="load"?"Không tải được bộ đọc chữ. Kiểm tra mạng rồi thử lại.":"Đọc ảnh bị lỗi, thử lại hoặc gõ tay.";
+  }finally{btn.disabled=false}
+});
+
+function parseLines(txt){
+  return txt.split(/\n+/).map(l=>l.trim()).filter(Boolean).map(l=>{
+    const m=l.match(/^(.{1,40}?)\s+[-–:|]\s+(.+)$/);return m?{name:m[1].trim(),address:m[2].trim(),lat:null,lng:null}:{name:"",address:l,lat:null,lng:null}});
+}
+function cleanOrders(arr){
+  const seen=new Set(),out=[];
+  for(const o of Array.isArray(arr)?arr:[]){
+    if(!o||typeof o!=="object") continue;
+    const addr=String(o.address||"").trim().slice(0,240),name=String(o.name||"").trim().slice(0,80);
+    if(!addr) continue;
+    const k=norm(addr);if(seen.has(k)) continue;seen.add(k);
+    out.push({name,addr,lat:null,lng:null});
+  }
+  return out;
+}
+
+$("readBtn").addEventListener("click",async()=>{
+  const txt=$("orderText").value.trim(),msg=$("readMsg"),btn=$("readBtn");
+  if(!txt){msg.className="msg bad";msg.textContent=picFiles.length?"Bấm Đọc chữ trong ảnh trước.":"Chụp ảnh đơn hoặc gõ danh sách địa chỉ trước.";return}
+  btn.disabled=true;msg.className="msg";msg.textContent="Đang lấy vị trí và xếp tuyến…";
+  try{
+    const orders=cleanOrders(parseLines(txt));
+    const p=await getPos(true);
+    shift={t:Date.now(),start:p?{lat:p.lat,lng:p.lng}:null,stops:orders.map((o,i)=>{
+      const it=findSaved({name:o.name,addr:o.addr});
+      return {id:"s"+i+Date.now().toString(36),name:o.name,addr:o.addr,lat:null,lng:null,src:null,itemId:it?it.id:null,done:false};
+    })};
+    buildRoute();
+    const nSo=shift.stops.filter(s=>s.src==="so").length;
+    msg.className="msg ok";msg.textContent=`✓ ${orders.length} đơn, ${nSo} khách cũ có vị trí chuẩn.`;
+    $("orderText").value="";
+    $("routeBox").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
+  }finally{btn.disabled=false}
+});
+
+/* ---------- backup / restore (the notebook lives only on this phone) ---------- */
+$("backup").addEventListener("click",async()=>{
+  if(!items.length){toast("Sổ đang trống");return}
+  const txt="SODIEMGIAO:"+JSON.stringify(items);
+  try{await navigator.clipboard.writeText(txt);toast(`Đã copy ${items.length} khách. Dán vào Zalo Cloud của tôi để giữ.`)}
+  catch(e){$("restoreBox").hidden=false;$("restoreText").value=txt;$("restoreText").select();toast("Máy không cho copy tự động, hãy copy ô bên dưới")}
+});
+$("restoreOpen").addEventListener("click",()=>{$("restoreBox").hidden=false;$("restoreText").value="";$("restoreText").focus()});
+$("restoreGo").addEventListener("click",()=>{
+  let arr=null;
+  try{arr=JSON.parse($("restoreText").value.trim().replace(/^SODIEMGIAO:/,""))}catch(e){}
+  if(!Array.isArray(arr)){toast("Bản sao lưu không đúng, hãy copy lại cả đoạn");return}
+  const ok=arr.filter(x=>x&&typeof x==="object"&&typeof x.id==="string").map(x=>({...x,info:String(infoOf(x)).slice(0,2000),lat:okNum(x.lat,x.lng)?x.lat:null,lng:okNum(x.lat,x.lng)?x.lng:null}));
+  ask(`Khôi phục ${ok.length} khách? Khách trùng sẽ được ghi đè, khách khác vẫn giữ.`,"Khôi phục",()=>{
+    const map=new Map(items.map(x=>[x.id,x]));for(const x of ok) map.set(x.id,x);
+    items=[...map.values()];saveLocal();render();$("restoreBox").hidden=true;toast("Đã khôi phục");
+  });
+});
+
+/* ---------- start ---------- */
+loadLocal(); loadShift(); render(); renderShift(); locFeedback();
+if(!window.isSecureContext) $("status").textContent="Lưu ý: mở qua địa chỉ https thì mới tự lấy được vị trí.";
+}
+</script>
+</body>
+</html>
