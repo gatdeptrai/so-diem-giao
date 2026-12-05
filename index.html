@@ -427,66 +427,153 @@ function showPics(){$("picMsg").className="msg ok";$("picMsg").textContent=picFi
 for(const id of ["cam","pics"]) $(id).addEventListener("change",()=>{picFiles=picFiles.concat([...$(id).files]);$(id).value="";showPics()});
 $("clearPics").addEventListener("click",()=>{picFiles=[];showPics()});
 
-let tessLoad=null,worker=null;
+/* ---- the reader: loaded once, kept warm, started early so it is ready by the time the photo is taken ---- */
+let tessLoad=null,workerJob=null;
 function loadTess(){
   if(window.Tesseract) return Promise.resolve();
   if(tessLoad) return tessLoad;
   tessLoad=new Promise((res,rej)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";s.onload=res;s.onerror=()=>{tessLoad=null;rej(new Error("load"))};document.head.appendChild(s)});
   return tessLoad;
 }
+let ocrLog=null;
+function getWorker(){
+  if(!workerJob) workerJob=loadTess().then(()=>Tesseract.createWorker("vie",1,{logger:m=>{if(ocrLog)ocrLog(m)}})).then(async w=>{
+    await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300"});return w}).catch(e=>{workerJob=null;throw e});
+  return workerJob;
+}
+const warm=()=>{getWorker().catch(()=>{})};
+/* warm up as soon as the shipper reaches for the camera, or at load if they have used it before */
+for(const id of ["cam","pics"]) $(id).closest("label").addEventListener("pointerdown",warm,{once:true});
+try{if(localStorage.getItem("sdg-ocr-used")) setTimeout(warm,1500)}catch(e){}
 
-/* turn raw recognised text into "Name - address" lines (the shipper checks them before routing) */
+/* ---- photo clean-up before reading: right size, grey, even lighting, strong contrast ---- */
+async function prepare(file){
+  let bmp;try{bmp=await createImageBitmap(file,{imageOrientation:"from-image"})}catch(e){bmp=await createImageBitmap(file)}
+  const w0=bmp.width,h0=bmp.height,long=Math.max(w0,h0);
+  let s=Math.min(1,2000/long);                       /* big camera photos: shrink (fast, less noise) */
+  if(w0*s<1000) s=Math.min(2.5,1000/w0);             /* small crops / screenshots: enlarge a little */
+  const W=Math.round(w0*s),H=Math.round(h0*s);
+  const c=document.createElement("canvas");c.width=W;c.height=H;
+  const g=c.getContext("2d",{willReadFrequently:true});g.imageSmoothingQuality="high";g.drawImage(bmp,0,0,W,H);
+  /* background = the same picture blurred hard (shrink then stretch back) */
+  const sw=Math.max(8,Math.round(W/28)),sh=Math.max(8,Math.round(H/28));
+  const b=document.createElement("canvas");b.width=sw;b.height=sh;const bg=b.getContext("2d");bg.imageSmoothingQuality="high";bg.drawImage(c,0,0,sw,sh);
+  const b2=document.createElement("canvas");b2.width=W;b2.height=H;const bg2=b2.getContext("2d",{willReadFrequently:true});bg2.imageSmoothingQuality="high";bg2.drawImage(b,0,0,W,H);
+  const img=g.getImageData(0,0,W,H),d=img.data,bd=bg2.getImageData(0,0,W,H).data;
+  /* dark-mode screenshots (light text on dark): flip so text is always dark */
+  let sum=0;for(let i=0;i<bd.length;i+=4*97) sum+=bd[i]+bd[i+1]+bd[i+2];
+  const darkBg=sum/(bd.length/(4*97))/3<110;
+  for(let i=0;i<d.length;i+=4){
+    let y=.299*d[i]+.587*d[i+1]+.114*d[i+2],by=.299*bd[i]+.587*bd[i+1]+.114*bd[i+2];
+    if(darkBg){y=255-y;by=255-by}
+    let v=y/Math.max(by,1);                          /* 1 = paper, small = ink, whatever the lighting */
+    v=(v-.55)/.4;v=v<0?0:v>1?1:v;
+    d[i]=d[i+1]=d[i+2]=Math.round(v*255);
+  }
+  g.putImageData(img,0,0);
+  return c;
+}
+
+/* ---- smarter reading: fix common misreads, use the notebook, flag lines the reader was unsure of ---- */
+const WORDFIX={phuong:"Phường",quan:"Quận",huyen:"Huyện",duong:"Đường",hem:"Hẻm",ngo:"Ngõ",ngach:"Ngách",kiet:"Kiệt",tinh:"Tỉnh",xa:"Xã","thi tran":"Thị trấn","thi xa":"Thị xã","thanh pho":"Thành phố","ho chi minh":"Hồ Chí Minh","ha noi":"Hà Nội","da nang":"Đà Nẵng","can tho":"Cần Thơ","hai phong":"Hải Phòng"};
+function fixLine(s){
+  s=s.replace(/[|]/g,"l").replace(/\s+([,.])/g,"$1").replace(/,(?=\S)/g,", ").replace(/\s+/g," ").trim();
+  /* house numbers: l/I → 1, O/o → 0 inside number-like tokens (12, 45/3, 1O2) */
+  s=s.replace(/(^|[\s,])([0-9lIOo]{1,5}(?:\/[0-9lIOo]{1,4})*[A-Za-z]?)(?=[\s,]|$)/g,(m,a,t)=>/\d/.test(t)?a+t.replace(/[lI]/g,"1").replace(/[Oo]/g,"0"):m);
+  /* address words with broken accents, only where they act as address words (before a number or a capital) */
+  for(const [k,v] of Object.entries(WORDFIX)){
+    const re=new RegExp("(^|[\\s,.:])("+k.split(" ").map(()=>"[\\p{L}]+").join("\\s+")+")(?=\\s*(?:\\d|\\p{Lu}|,|$))","gu");
+    s=s.replace(re,(m,a,w)=>norm(w)===k?a+v:m);
+  }
+  return s;
+}
+/* letter-pair similarity 0..1, tolerant of a few wrong letters */
+function sim(a,b){
+  a=norm(a).replace(/[^a-z0-9]/g,"");b=norm(b).replace(/[^a-z0-9]/g,"");
+  if(!a||!b) return 0;if(a===b) return 1;
+  const pairs=s=>{const m=new Map();for(let i=0;i<s.length-1;i++){const p=s.slice(i,i+2);m.set(p,(m.get(p)||0)+1)}return m};
+  const A=pairs(a),B=pairs(b);let hit=0;for(const [p,n] of A) hit+=Math.min(n,B.get(p)||0);
+  return 2*hit/(a.length+b.length-2);
+}
+const savedAddr=it=>{const ls=infoOf(it).split("\n").map(x=>x.trim()).filter(Boolean);return it.addrKey&&ls.length>1?ls[ls.length-1]:(ls.find(l=>/\d/.test(l))||"")};
+/* the two words after the house number = the street ("12 Lê Lợi ..." → "le loi") */
+const street=s=>{const m=norm(s).match(/\d+[a-z]?(?:\/\d+[a-z]?)*\s+([a-z]+)\s+([a-z]+)/);return m?m[1]+" "+m[2]:""};
+function bookFix(addr){
+  const hn=houseNo(addr),st=street(addr);let best=null,bs=0;
+  for(const it of items){const sa=savedAddr(it);if(!sa||houseNo(sa)!==hn) continue;
+    let v=sim(addr,sa);if(st&&street(sa)===st) v+=.2;          /* same number + same street: very likely the same house */
+    if(v>bs){bs=v;best=sa}}
+  return bs>=.8?best:null;
+}
+
+/* turn recognised lines into "Name - address" lines (the shipper checks them before routing) */
 const ADDR=/\b(duong|phuong|quan|huyen|xa|hem|ngo|ngach|kiet|thanh pho|tinh|thi tran|thi xa|ap|thon|khu pho|to dan pho)\b|\b[pq]\s?\.?\s?\d{1,2}\b|\btp\b/;
-function extractOrders(text){
-  const lines=text.split(/\n+/).map(l=>l.replace(/\s+/g," ").trim()).filter(l=>l.length>2);
+function extractOrders(rows){
+  const lines=rows.map(r=>({t:fixLine(r.t),c:r.c})).filter(l=>l.t.length>2);
+  const T=i=>lines[i]?lines[i].t:"";
   const out=[];
   for(let i=0;i<lines.length;i++){
-    const n=norm(lines[i]);
-    const looksAddr=(ADDR.test(n)&&/\d/.test(n))||/^\d+[a-z]?(\/\d+[a-z]?)*\s+[a-z]/.test(n)&&ADDR.test(n+" "+norm(lines[i+1]||""));
+    const n=norm(T(i));
+    const looksAddr=(ADDR.test(n)&&/\d/.test(n))||/^\d+[a-z]?(\/\d+[a-z]?)*\s+[a-z]/.test(n)&&ADDR.test(n+" "+norm(T(i+1)));
     if(!looksAddr) continue;
-    let addr=lines[i];
-    const nx=lines[i+1]?norm(lines[i+1]):"";
-    if(nx&&ADDR.test(nx)&&!/^\d+[a-z]?\s/.test(nx)&&nx.length<60){addr=addr.replace(/[,\s]+$/,"")+", "+lines[i+1];i++}
+    let addr=T(i),conf=lines[i].c;const first=i;
+    const nx=norm(T(i+1));
+    if(nx&&ADDR.test(nx)&&!/^\d+[a-z]?\s/.test(nx)&&nx.length<60){addr=addr.replace(/[,\s]+$/,"")+", "+T(i+1);conf=Math.min(conf,lines[i+1].c);i++}
     /* name: look back up to 3 lines, skipping masked phones / money lines, never into the previous order */
-    let name="";const floor=out.length?out[out.length-1].used:-1,start=addr===lines[i]?i:i-1;
-    for(let j=start-1;j>floor&&j>=start-3;j--){
-      const pn=norm(lines[j]);
-      if(/\*|^[\d\s.+()-]+$|\b(cod|thu ho|tien|ma don|sdt|dien thoai)\b|\d{3}[.,]\d{3}/.test(pn)) continue;
-      if(lines[j].length<=40&&!/\d/.test(pn)&&!ADDR.test(pn)) name=lines[j].replace(/^(nguoi nhan|người nhận|ten|tên)\s*:?\s*/i,"");
+    let name="";const floor=out.length?out[out.length-1].used:-1;
+    for(let j=first-1;j>floor&&j>=first-3;j--){
+      const pn=norm(T(j));
+      /* skip masked phones (even when misread as "03:88"), money and order-code lines */
+      if(/\*/.test(pn)||pn.replace(/[^a-z]/g,"").length<3||/\b(cod|thu ho|tien|ma don|sdt|dien thoai)\b|\d{3}[.,]\d{3}/.test(pn)) continue;
+      if(T(j).length<=40&&!/\d/.test(pn)&&!ADDR.test(pn)){name=T(j).replace(/^(nguoi nhan|người nhận|ten|tên)\s*:?\s*/i,"");conf=Math.min(conf,lines[j].c+10)}
       break;
     }
-    out.push({line:(name?name+" - ":"")+addr.replace(/^(dia chi|đia chi|địa chỉ)\s*:?\s*/i,""),used:i});
+    addr=addr.replace(/^(dia chi|đia chi|địa chỉ)\s*:?\s*/i,"");
+    const known=bookFix(addr);
+    out.push({name,addr:known||addr,known:!!known,unsure:!known&&conf<72,used:i});
   }
-  return out.map(o=>o.line);
+  return out;
 }
 
 $("ocrBtn").addEventListener("click",async()=>{
   const msg=$("readMsg"),btn=$("ocrBtn");
   btn.disabled=true;msg.className="msg";
+  const t0=performance.now();
   try{
-    msg.textContent="Đang tải bộ đọc chữ (lần đầu cần mạng, khoảng 5–15 MB)…";
-    await loadTess();
-    if(!worker) worker=await Tesseract.createWorker("vie",1,{logger:m=>{if(m.status&&m.progress!=null&&/recogn/.test(m.status))msg.textContent=`Đang đọc chữ… ${Math.round(m.progress*100)}%`;else if(m.status&&/load|init/.test(m.status))msg.textContent="Đang chuẩn bị bộ đọc tiếng Việt…"}});
-    let found=[];
+    let stage="";
+    ocrLog=m=>{if(/recogn/.test(m.status||"")&&m.progress!=null)msg.textContent=`${stage} ${Math.round(m.progress*100)}%`;else if(!stage&&/load|init/.test(m.status||""))msg.textContent="Đang chuẩn bị bộ đọc tiếng Việt (lần đầu cần mạng, khoảng 2 MB)…"};
+    msg.textContent="Đang chuẩn bị bộ đọc chữ…";
+    const wJob=getWorker();
+    let found=[],next=prepare(picFiles[0]);
+    const w=await wJob;
     for(let i=0;i<picFiles.length;i++){
-      msg.textContent=`Đang đọc ảnh ${i+1}/${picFiles.length}…`;
-      const {data}=await worker.recognize(picFiles[i]);
-      found=found.concat(extractOrders(data.text||""));
+      const canvas=await next;
+      if(i+1<picFiles.length) next=prepare(picFiles[i+1]);       /* clean the next photo while this one is read */
+      stage=picFiles.length>1?`Đang đọc ảnh ${i+1}/${picFiles.length}…`:"Đang đọc chữ…";msg.textContent=stage;
+      const {data}=await w.recognize(canvas);
+      const rows=(data.lines&&data.lines.length?data.lines.map(l=>({t:l.text.replace(/\n/g," ").trim(),c:l.confidence})):(data.text||"").split("\n").map(t=>({t,c:60})));
+      found=found.concat(extractOrders(rows));
     }
-    const box=$("orderText"),cur=box.value.trim();
-    box.value=(cur?cur+"\n":"")+found.join("\n");
+    ocrLog=null;
+    try{localStorage.setItem("sdg-ocr-used","1")}catch(e){}
+    const seen=new Set(),box=$("orderText"),have=new Set(box.value.split("\n").map(l=>norm(l.replace(/^[⚠★]\s*/,""))));
+    const lines=[];let nUnsure=0,nKnown=0;
+    for(const o of found){const line=(o.name?o.name+" - ":"")+o.addr,k=norm(line);if(seen.has(k)||have.has(k))continue;seen.add(k);
+      if(o.unsure)nUnsure++;if(o.known)nKnown++;lines.push((o.unsure?"⚠ ":"")+line)}
+    const cur=box.value.trim();box.value=(cur?cur+"\n":"")+lines.join("\n");
     picFiles=[];showPics();
-    msg.className=found.length?"msg ok":"msg bad";
-    msg.textContent=found.length?`✓ Tìm thấy ${found.length} địa chỉ. Kiểm tra, sửa chỗ sai rồi bấm Xếp tuyến.`:"Không nhận ra địa chỉ nào. Thử chụp thẳng, rõ, đủ sáng, hoặc gõ tay.";
+    const secs=((performance.now()-t0)/1000).toFixed(1).replace(".",",");
+    msg.className=lines.length?"msg ok":"msg bad";
+    msg.textContent=lines.length?`✓ ${lines.length} địa chỉ trong ${secs} giây${nKnown?`, ${nKnown} khớp khách cũ`:""}.${nUnsure?` ${nUnsure} dòng có dấu ⚠ nên kiểm tra lại.`:""} Sửa chỗ sai rồi bấm Xếp tuyến.`:"Không nhận ra địa chỉ nào. Chụp gần hơn, thẳng, đủ sáng; hoặc gõ tay.";
     box.focus();
   }catch(e){
-    msg.className="msg bad";
+    ocrLog=null;msg.className="msg bad";
     msg.textContent=e&&e.message==="load"?"Không tải được bộ đọc chữ. Kiểm tra mạng rồi thử lại.":"Đọc ảnh bị lỗi, thử lại hoặc gõ tay.";
   }finally{btn.disabled=false}
 });
 
 function parseLines(txt){
-  return txt.split(/\n+/).map(l=>l.trim()).filter(Boolean).map(l=>{
+  return txt.split(/\n+/).map(l=>l.replace(/^[⚠★]\s*/,"").trim()).filter(Boolean).map(l=>{
     const m=l.match(/^(.{1,40}?)\s+[-–:|]\s+(.+)$/);return m?{name:m[1].trim(),address:m[2].trim(),lat:null,lng:null}:{name:"",address:l,lat:null,lng:null}});
 }
 function cleanOrders(arr){
