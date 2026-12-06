@@ -506,6 +506,46 @@ function bookFix(addr){
   return bs>=.8?best:null;
 }
 
+/* GHTK "Giao Hàng" list: each card is "1 ĐH / Tên / 99xx***xxxx", then the address (1-3 lines),
+   then "Hẹn giao", "Tổng tiền CoD", "THAO TÁC  LIÊN LẠC". Everything outside that is ignored. */
+const GH_HEAD=/(?:^|\s)\d{1,2}\s*[ĐDÐđdOoB0]\s?[HhN]\s*[\/|]\s*/;
+const GH_STOP=/hen giao|tong tien|thao tac|lien lac|\bcod\b|ghi chu/;
+const PHONEISH=/\/?\s*\d{2,}[\s*xXzZ+]*[*xXzZ+]{2,}[\s*xXzZ+]*\d*/g;
+function ghtkOrders(rows){
+  const out=[];let cur=null;
+  const add=(t,c)=>{
+    if(!cur||cur.stop) return;
+    t=t.replace(PHONEISH," ").split(/\s+/).filter(w=>!/^[\d]*[>›»@.]+$|^[^\p{L}\d]+$/u.test(w)).join(" ").trim();
+    const s=norm(t).search(GH_STOP);
+    if(s>=0){t=t.slice(0,s);cur.stop=true}
+    if(/\p{L}/u.test(t)&&cur.a.length<3){cur.a.push(t);cur.c=Math.min(cur.c,c)}
+  };
+  const finish=()=>{
+    if(!cur) return;
+    const addr=fixLine(cur.a.join(" ").replace(/\s+/g," ")).replace(/^[\s,.;:\/-]+|[\s,.;:\/-]+$/g,"");
+    if(addr.length>=8&&/\p{L}{3}/u.test(addr)){const known=bookFix(addr);out.push({name:cur.n,addr:known||addr,known:!!known,unsure:!known&&cur.c<72})}
+    cur=null;
+  };
+  for(const r of rows){
+    const t=(r.t||"").trim();if(!t) continue;
+    const h=t.match(GH_HEAD);
+    if(h){
+      finish();
+      const rest=t.slice(h.index+h[0].length);
+      /* name ends at the next "/" or at the masked phone */
+      const pm=rest.match(/\s*\/|\s+(?=\d[\d*xXzZ+]{4,})|\s+(?=[*xX]{2})/);
+      let name=(pm?rest.slice(0,pm.index):rest).replace(/[^\p{L}\s.'-]/gu," ").replace(/\s+/g," ").trim();
+      if(name.replace(/[^\p{L}]/gu,"").length<2) name="";
+      cur={n:name,a:[],c:r.c+10};
+      if(pm) add(rest.slice(pm.index),r.c);   /* the reader sometimes glues the address onto this line */
+      continue;
+    }
+    add(t,r.c);
+  }
+  finish();
+  return out.length?out:null;
+}
+
 /* turn recognised lines into "Name - address" lines (the shipper checks them before routing) */
 const ADDR=/\b(duong|phuong|quan|huyen|xa|hem|ngo|ngach|kiet|thanh pho|tinh|thi tran|thi xa|ap|thon|khu pho|to dan pho)\b|\b[pq]\s?\.?\s?\d{1,2}\b|\btp\b/;
 function extractOrders(rows){
@@ -524,7 +564,7 @@ function extractOrders(rows){
     for(let j=first-1;j>floor&&j>=first-3;j--){
       const pn=norm(T(j));
       /* skip masked phones (even when misread as "03:88"), money and order-code lines */
-      if(/\*/.test(pn)||pn.replace(/[^a-z]/g,"").length<3||/\b(cod|thu ho|tien|ma don|sdt|dien thoai)\b|\d{3}[.,]\d{3}/.test(pn)) continue;
+      if(/\*/.test(pn)||pn.replace(/[^a-z]/g,"").length<3||/\b(cod|thu ho|tien|ma don|sdt|dien thoai|thao tac|lien lac|hen giao)\b|\d{3}[.,]\d{3}/.test(pn)) continue;
       if(T(j).length<=40&&!/\d/.test(pn)&&!ADDR.test(pn)){name=T(j).replace(/^(nguoi nhan|người nhận|ten|tên)\s*:?\s*/i,"");conf=Math.min(conf,lines[j].c+10)}
       break;
     }
@@ -552,7 +592,7 @@ $("ocrBtn").addEventListener("click",async()=>{
       stage=picFiles.length>1?`Đang đọc ảnh ${i+1}/${picFiles.length}…`:"Đang đọc chữ…";msg.textContent=stage;
       const {data}=await w.recognize(canvas);
       const rows=(data.lines&&data.lines.length?data.lines.map(l=>({t:l.text.replace(/\n/g," ").trim(),c:l.confidence})):(data.text||"").split("\n").map(t=>({t,c:60})));
-      found=found.concat(extractOrders(rows));
+      found=found.concat(ghtkOrders(rows)||extractOrders(rows));
     }
     ocrLog=null;
     try{localStorage.setItem("sdg-ocr-used","1")}catch(e){}
