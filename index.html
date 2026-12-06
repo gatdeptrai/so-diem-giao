@@ -108,6 +108,8 @@ h2{font-size:18px;margin:0 0 8px;font-weight:800}
 <form class="card" id="f" autocomplete="off">
   <label for="info" style="margin-top:0">Thông tin khách</label>
   <textarea id="info" placeholder="Chị Lan, 12 Lê Lợi P. Bến Nghé. Hẻm cổng xanh, gọi trước 10 phút."></textarea>
+  <div class="row"><button type="button" id="micPhone" hidden>🎤 Nói số điện thoại</button></div>
+  <p id="micMsg" class="msg"></p>
   <label for="loc">Vị trí Google Maps <span class="msg" style="font-weight:400">(tự lấy khi bạn nhập và lưu)</span></label>
   <input id="loc" placeholder="Để trống là tự lấy, hoặc dán tọa độ / link Maps">
   <p id="locmsg" class="msg"></p>
@@ -174,6 +176,13 @@ const fmtT=t=>{const d=new Date(t);return d.toLocaleDateString("vi-VN")+" "+d.to
 const infoOf=it=>it.info!=null?it.info:[it.name,it.phone,it.addr,(it.tags||[]).join(", "),it.note].filter(Boolean).join("\n");
 const norm=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/đ/g,"d");
 const squash=s=>s.replace(/[\s.\-,]/g,"");
+/* phone numbers: "0912 345 678", "0912.345.678", "+84 912 345 678" → "0912345678" */
+const PHONE_RE=/(?<![\d.,\/])(?:\+\s*84|84(?=[\s.\-]*[35789])|0)(?:[\s.\-]*\d){8,10}(?![\d\/])/g;
+function fixPhones(s){
+  return String(s||"").replace(PHONE_RE,m=>{let d=m.replace(/\D/g,"");if(d.startsWith("84"))d="0"+d.slice(2);return d.length===10||d.length===11?d:m});
+}
+const isPhoneLine=l=>new RegExp(PHONE_RE.source).test(l)&&!/\d/.test(l.replace(PHONE_RE,""));
+const addrLine=ls=>ls.find(l=>/\d/.test(l)&&!isPhoneLine(l))||"";   /* first line with a house number that is not just a phone */
 const okNum=(a,b)=>typeof a==="number"&&typeof b==="number"&&isFinite(a)&&isFinite(b)&&Math.abs(a)<=90&&Math.abs(b)<=180;
 function km(a,b){const R=6371,r=x=>x*Math.PI/180,dl=r(b.lat-a.lat),dg=r(b.lng-a.lng);
   const h=Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
@@ -222,7 +231,7 @@ function mapUrl(it){
   if(it.lat!=null) return `https://www.google.com/maps/search/?api=1&query=${it.lat},${it.lng}`;
   if(isLink(it.link)) return it.link;
   const lines=infoOf(it).split("\n").map(s=>s.trim()).filter(Boolean);
-  const addr=it.addrKey&&lines.length>1?lines[lines.length-1]:(lines.find(l=>/\d/.test(l))||"");   /* a line with a house number = an address */
+  const addr=it.addrKey&&lines.length>1?lines[lines.length-1]:addrLine(lines);   /* a line with a house number = an address */
   return addr?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr.slice(0,160))}`:"";
 }
 
@@ -234,7 +243,9 @@ function render(){
   if(!items.length){$("list").innerHTML=`<div class="empty">Chưa có khách nào.<br>Giao xong ở tab Ca hôm nay, khách sẽ tự vào sổ.</div>`;return}
   if(!rows.length){$("list").innerHTML=`<div class="empty">Không tìm thấy.</div>`;return}
   $("list").innerHTML=rows.map(it=>{const u=mapUrl(it);
-    return `<article class="item"><div class="info">${esc(infoOf(it)||"(Chưa ghi thông tin)")}</div>
+    /* phone numbers become tap-to-call links */
+    const info=esc(fixPhones(infoOf(it))||"(Chưa ghi thông tin)").replace(/(?<![\d.])0\d{9,10}(?!\d)/g,n=>`<a href="tel:${n}">${n}</a>`);
+    return `<article class="item"><div class="info">${info}</div>
       <div class="meta">${it.lat!=null?"Có vị trí · ":"Chưa có vị trí · "}${esc(fmtT(it.t))}</div>
       <div class="acts">${u?`<a class="btn pri" href="${esc(u)}" target="_blank" rel="noopener">${it.lat!=null||isLink(it.link)?"Mở Google Maps":"Tìm trên Google Maps"}</a>`:""}
         <button type="button" data-a="edit" data-id="${esc(it.id)}">Sửa</button>
@@ -260,8 +271,58 @@ function autoFill(r){
 const prefetch=()=>{if(!$("loc").value.trim()&&!editId) getPos().then(autoFill)};
 $("info").addEventListener("focus",prefetch);
 $("info").addEventListener("input",prefetch);
+/* join the digits of phone numbers as soon as they are pasted, and when leaving the box */
+const tidyInfo=()=>{const el=$("info"),v=fixPhones(el.value);if(v!==el.value) el.value=v};
+$("info").addEventListener("input",e=>{if(e.inputType==="insertFromPaste"||e.inputType==="insertReplacementText") tidyInfo()});
+$("info").addEventListener("blur",tidyInfo);
+
+/* ---- say the phone number: Vietnamese speech → digits ---- */
+const DIG={khong:"0",linh:"0",le:"0",mot:"1",hai:"2",ba:"3",bon:"4",tu:"4",nam:"5",lam:"5",sau:"6",bay:"7",tam:"8",chin:"9"};
+function spokenDigits(text){
+  const raw=String(text||"").toLowerCase().normalize("NFC").split(/[^\p{L}\d]+/u).filter(Boolean);
+  const t=raw.map(norm);
+  let out="",lastWord=false;
+  for(let i=0;i<t.length;i++){
+    const w=t[i];
+    if(/^\d+$/.test(w)){out+=w;lastWord=false;continue}
+    if(w==="muoi"){                                   /* "ba mươi tư" = 34, "mười hai" = 12, "năm mươi" = 50 */
+      if(raw[i]==="mười"||!lastWord) out+="1";        /* "mười" (ten) starts a new number; "mươi" multiplies the digit before */
+      const nx=t[i+1];
+      if(nx&&DIG[nx]&&nx!=="khong"){out+=DIG[nx];i++}else out+="0";
+      lastWord=false;continue;
+    }
+    if(DIG[w]!=null){out+=DIG[w];lastWord=true;continue}
+    lastWord=false;
+  }
+  return out;
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){
+  const btn=$("micPhone"),mm=$("micMsg");btn.hidden=false;
+  let rec=null;
+  btn.addEventListener("click",()=>{
+    if(rec){rec.stop();return}
+    rec=new SR();rec.lang="vi-VN";rec.interimResults=false;rec.maxAlternatives=5;
+    btn.textContent="🔴 Đang nghe… bấm để dừng";mm.className="msg";mm.textContent="Đọc từng số, ví dụ: không chín một hai, ba bốn năm, sáu bảy tám.";
+    rec.onresult=e=>{
+      const alts=[...e.results[0]].map(a=>a.transcript);
+      /* pick the hearing that gives a proper phone number (10 digits, starting with 0) */
+      let best="",heard=alts[0]||"";
+      for(const a of alts){let d=spokenDigits(a);if(d.length===9&&d[0]!=="0")d="0"+d;if(/^0\d{9,10}$/.test(d)){best=d;heard=a;break}if(d.length>best.length)best=d}
+      if(/^0\d{9,10}$/.test(best)){
+        const el=$("info"),v=el.value.replace(/\s+$/,"");
+        el.value=(v?v+"\n":"")+"SĐT "+best;mm.className="msg ok";mm.textContent="✓ Đã thêm "+best;prefetch();
+      }else{mm.className="msg bad";mm.textContent=`Nghe được "${heard}"${best?` (${best.length} số)`:""}. Số điện thoại cần 10 số, bấm nói lại.`}
+    };
+    rec.onerror=e=>{mm.className="msg bad";mm.textContent=e.error==="not-allowed"||e.error==="service-not-allowed"?"Chrome đang chặn micro: bấm biểu tượng bên trái địa chỉ web, chọn Quyền, Micrô, Cho phép.":e.error==="no-speech"?"Không nghe thấy gì, bấm nói lại.":e.error==="network"?"Nhận giọng nói cần mạng, kiểm tra mạng rồi thử lại.":"Không nghe được, thử lại."};
+    rec.onend=()=>{rec=null;btn.textContent="🎤 Nói số điện thoại"};
+    try{rec.start()}catch(err){rec=null;btn.textContent="🎤 Nói số điện thoại"}
+  });
+}
+
 $("f").addEventListener("submit",async e=>{
   e.preventDefault();
+  tidyInfo();
   const info=$("info").value.trim();
   if(!$("loc").value.trim()&&!info){toast("Chưa nhập thông tin khách");return}
   if(!$("loc").value.trim()&&!editId){const b=$("save");b.disabled=true;b.textContent="Đang lấy vị trí…";autoFill(await getPos(true));b.disabled=false;b.textContent="Lưu"}
@@ -530,7 +591,7 @@ function sim(a,b){
   const A=pairs(a),B=pairs(b);let hit=0;for(const [p,n] of A) hit+=Math.min(n,B.get(p)||0);
   return 2*hit/(a.length+b.length-2);
 }
-const savedAddr=it=>{const ls=infoOf(it).split("\n").map(x=>x.trim()).filter(Boolean);return it.addrKey&&ls.length>1?ls[ls.length-1]:(ls.find(l=>/\d/.test(l))||"")};
+const savedAddr=it=>{const ls=infoOf(it).split("\n").map(x=>x.trim()).filter(Boolean);return it.addrKey&&ls.length>1?ls[ls.length-1]:addrLine(ls)};
 /* the two words after the house number = the street ("12 Lê Lợi ..." → "le loi") */
 const street=s=>{const m=norm(s).match(/\d+[a-z]?(?:\/\d+[a-z]?)*\s+([a-z]+)\s+([a-z]+)/);return m?m[1]+" "+m[2]:""};
 function bookFix(addr){
