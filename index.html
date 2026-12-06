@@ -173,9 +173,9 @@ const infoOf=it=>it.info!=null?it.info:[it.name,it.phone,it.addr,(it.tags||[]).j
 const norm=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/đ/g,"d");
 const squash=s=>s.replace(/[\s.\-,]/g,"");
 /* phone numbers: "0912 345 678", "0912.345.678", "+84 912 345 678" → "0912345678" */
-const PHONE_RE=/(?<![\d.,\/])(?:\+\s*84|84(?=[\s.\-]*[35789])|0)(?:[\s.\-]*\d){8,10}(?![\d\/])/g;
+const PHONE_RE=/(?<![\d.,\/])(?:\+[ \t]*84|84(?=[ \t.\-]*[35789])|0)(?:[ \t.\-]*\d){9}(?![\d\/])/g;   /* one line only: never glue a phone to the house number on the next line */
 function fixPhones(s){
-  return String(s||"").replace(PHONE_RE,m=>{let d=m.replace(/\D/g,"");if(d.startsWith("84"))d="0"+d.slice(2);return d.length===10||d.length===11?d:m});
+  return String(s||"").replace(PHONE_RE,m=>{let d=m.replace(/\D/g,"");if(d.startsWith("84"))d="0"+d.slice(2);return d.length===10?d:m});
 }
 const isPhoneLine=l=>new RegExp(PHONE_RE.source).test(l)&&!/\d/.test(l.replace(PHONE_RE,""));
 /* ---------- near-match search: a few letters are enough; accents and small typos are forgiven ---------- */
@@ -277,7 +277,7 @@ function render(){
   if(!rows.length){$("list").innerHTML=`<div class="empty">Chưa thấy khách nào gần giống. Gõ ít chữ hơn hoặc thử tên đường.</div>`;return}
   $("list").innerHTML=rows.map(it=>{const u=mapUrl(it);
     /* phone numbers become tap-to-call links */
-    const info=esc(fixPhones(infoOf(it))||"(Chưa ghi thông tin)").replace(/(?<![\d.])0\d{9,10}(?!\d)/g,n=>`<a href="tel:${n}">${n}</a>`);
+    const info=esc(fixPhones(infoOf(it))||"(Chưa ghi thông tin)").replace(/(?<![\d.])0\d{9}(?!\d)/g,n=>`<a href="tel:${n}">${n}</a>`);
     return `<article class="item"><div class="info">${info}</div>
       <div class="meta">${it.lat!=null?"Có vị trí · ":"Chưa có vị trí · "}${esc(fmtT(it.t))}</div>
       <div class="acts">${u?`<a class="btn pri" href="${esc(u)}" target="_blank" rel="noopener">${it.lat!=null||isLink(it.link)?"Mở Google Maps":"Tìm trên Google Maps"}</a>`:""}
@@ -288,7 +288,7 @@ function saveLocal(){try{localStorage.setItem(LS,JSON.stringify(items))}catch(e)
 function loadLocal(){try{const v=JSON.parse(localStorage.getItem(LS)||"[]");if(Array.isArray(v))items=v}catch(e){}}
 async function putItem(it){
   const i=items.findIndex(x=>x.id===it.id); if(i>=0) items[i]=it; else items.push(it);
-  render(); saveLocal();
+  render(); saveLocal(); renderShift();   /* a phone fixed in the book shows on today's orders at once */
   if(col){try{await col.doc(it.id).set(it)}catch(e){toast(e&&e.code==="quota_exceeded"?"Sổ đã đầy, hãy xóa bớt khách cũ":"Chưa lưu lên mạng được, đã giữ trên máy này")}}
 }
 async function removeItem(id){
@@ -310,8 +310,8 @@ $("info").addEventListener("input",e=>{if(e.inputType==="insertFromPaste"||e.inp
 $("info").addEventListener("blur",tidyInfo);
 
 /* ---- phone numbers by pasting: the button reads the copied text; if the phone won't allow that, paste into a box ---- */
-const isPhone=d=>/^0\d{9,10}$/.test(d);
-const phoneIn=s=>{const m=fixPhones(s||"").match(/(?<![\d.])0\d{9,10}(?!\d)/);return m?m[0]:""};
+const isPhone=d=>/^0\d{9}$/.test(d);
+const phoneIn=s=>{const m=fixPhones(s||"").match(/(?<![\d.])0\d{9}(?!\d)/);return m?m[0]:""};
 /* {phone} when the clipboard holds a phone number, {empty:true} when it holds something else, null when not allowed */
 async function clipPhone(){
   try{if(!navigator.clipboard||!navigator.clipboard.readText) return null;const t=await navigator.clipboard.readText();const p=phoneIn(t);return p?{phone:p}:{empty:true}}
@@ -445,12 +445,12 @@ function renderShift(){
     const noteTxt=it&&it.info?it.info.split("\n").filter(l=>!isPhoneLine(l)).join("\n"):"";
     const note=noteTxt&&norm(noteTxt)!==norm((s.name?s.name+"\n":"")+s.addr)?`<div class="meta">Ghi chú sổ: ${esc(noteTxt.slice(0,140))}</div>`:"";
     /* phone known (this order or the customer in the book) → call button from now on */
-    const ph=s.phone||(it?phoneIn(infoOf(it)):"");
-    const call=ph?`<a class="btn" href="tel:${ph}">📞 Gọi ${ph.slice(-3)}</a>`:"";
+    const ph=stopPhone(s,it);
+    const call=ph?`<a class="btn" href="tel:${ph}">📞 Gọi ${ph.slice(-3)}</a><button type="button" data-a="phoneEdit" data-id="${esc(s.id)}" aria-label="Sửa số điện thoại">✏️ Sửa số</button>`:"";
     return `<div class="stop${s.done?" done":""}" id="st-${esc(s.id)}"><div class="num">${num}</div><div>
       <div class="nm">${esc(s.name||"Khách")}</div><div class="info">${esc(s.addr)}</div>${tag}${s.unsure&&!s.done?` <span class="tag" style="color:var(--warn);border-color:currentColor">⚠ Chữ đọc chưa chắc, xem lại địa chỉ</span>`:""}${note}
       ${s.ask?`<div class="msg bad">${esc(s.why||"")}</div><div class="paste"><button type="button" class="pri" data-a="gpsRetry" data-id="${esc(s.id)}">Thử lại GPS</button><input data-paste="${esc(s.id)}" placeholder="Dán vị trí Google Maps (không bắt buộc)"><button type="button" data-a="pasteOk" data-id="${esc(s.id)}">Lưu</button><button type="button" data-a="pasteSkip" data-id="${esc(s.id)}">Bỏ qua</button></div>`:""}
-      ${s.phoneBox&&!call?`<div class="paste"><input data-phone="${esc(s.id)}" inputmode="tel" placeholder="Nhấn giữ ô này, chọn Dán số"><button type="button" class="pri" data-a="phoneOk" data-id="${esc(s.id)}">Lưu</button><button type="button" data-a="phoneCancel" data-id="${esc(s.id)}">Hủy</button></div>`:""}
+      ${s.phoneBox?`<div class="paste"><input data-phone="${esc(s.id)}" inputmode="tel" value="${esc(s.phoneBox==="edit"?ph:"")}" placeholder="Nhấn giữ ô này, chọn Dán số"><button type="button" class="pri" data-a="phoneOk" data-id="${esc(s.id)}">Lưu</button>${s.phoneBox==="edit"?`<button type="button" class="del" data-a="phoneDel" data-id="${esc(s.id)}">Xóa số</button>`:""}<button type="button" data-a="phoneCancel" data-id="${esc(s.id)}">Hủy</button></div>`:""}
       <div class="acts">${s.done?`<button type="button" data-a="undo" data-id="${esc(s.id)}">Chưa giao</button>${call}`:`<a class="btn" href="${esc(dir)}" target="_blank" rel="noopener">Chỉ đường</a>${call||`<button type="button" data-a="phone" data-id="${esc(s.id)}">📋 Dán SĐT</button>`}<button type="button" class="pri" data-a="done" data-id="${esc(s.id)}">Đã giao</button>`}</div>
     </div></div>`}).join("");
 }
@@ -468,16 +468,30 @@ async function rememberStop(s,loc){
 }
 
 /* save the phone on this order and in the customer's page of the book, so every later shift shows Gọi for them */
+/* the book is the one place a phone lives once the order is linked to a customer, so a fix made in Sổ khách shows here too */
+const stopPhone=(s,it)=>it?phoneIn(infoOf(it)):(s.phone||"");
+/* phone "" = remove. The old number is taken out wherever it was written, then the new one goes on its own line. */
 async function savePhone(s,phone){
   s.phone=phone;s.phoneBox=false;
   await rememberStop(s,null);
   const it=items.find(x=>x.id===s.itemId);
-  if(it&&!fixPhones(infoOf(it)).includes(phone)){const info=fixPhones(infoOf(it)).split("\n").filter(l=>!isPhoneLine(l)).join("\n");await putItem({...it,info:info+"\nSĐT "+phone})}
-  toast("Đã lưu số "+phone+" vào sổ khách");
+  if(it){
+    const lines=[];
+    for(let l of fixPhones(infoOf(it)).split("\n")){
+      let had=false;
+      for(let old=phoneIn(l);old;old=phoneIn(l)){l=l.split(old).join("");had=true}
+      if(had) l=l.replace(/(?:^|[\s,;:\-]+)(sđt|sdt|đt|dt|số|so)[\s:.]*$/iu,"");   /* drop the "SĐT" label left behind */
+      l=l.trim();if(l) lines.push(l);
+    }
+    if(phone) lines.push("SĐT "+phone);
+    await putItem({...it,info:lines.join("\n")});
+  }
+  toast(phone?"Đã lưu số "+phone+" vào sổ khách":"Đã xóa số điện thoại");
 }
-/* pasting into the box saves at once, no extra tap */
+/* pasting into the box saves at once, no extra tap (typing needs Lưu, so a half-typed fix is never saved) */
 $("stops").addEventListener("input",async e=>{
   const inp=e.target.closest("[data-phone]");if(!inp||!shift) return;
+  if(e.inputType!=="insertFromPaste") return;
   const p=phoneIn(inp.value);if(!p) return;
   const s=shift.stops.find(x=>x.id===inp.dataset.phone);if(!s) return;
   await savePhone(s,p);saveShift();renderShift();
@@ -501,7 +515,9 @@ $("stops").addEventListener("click",async e=>{
     const inp=document.querySelector(`[data-phone="${CSS.escape(s.id)}"]`),p=phoneIn(inp&&inp.value);
     if(!p){toast("Số điện thoại cần 10 số, bắt đầu bằng 0");return}
     await savePhone(s,p);
-  } else if(a==="phoneCancel"){s.phoneBox=false}
+  } else if(a==="phoneEdit"){s.phoneBox="edit"}
+  else if(a==="phoneDel"){await savePhone(s,"")}
+  else if(a==="phoneCancel"){s.phoneBox=false}
   else if(a==="undo"){s.done=false;s.ask=false}
   else if(a==="pasteOk"){const inp=document.querySelector(`[data-paste="${CSS.escape(s.id)}"]`),p=parseLoc(inp&&inp.value);
     if(!p){toast("Chưa đọc được vị trí, thử copy lại từ Google Maps");return}
@@ -530,14 +546,14 @@ function renderFind(){
   const hits=searchRank(q,recs,r=>r.txt).map(h=>({...h,s:h.s+(h.x.k==="s"?.05:0)})).sort((a,b)=>b.s-a.s).slice(0,30);
   const dirUrl=s=>`https://www.google.com/maps/dir/?api=1&travelmode=two-wheeler&destination=${enc(target(s))}`;
   box.innerHTML=`<h2>Khách gần đúng <span class="meta">(${hits.length})</span></h2>`+(hits.length?hits.map(({x})=>{
-    const ph=x.k==="s"?(x.s.phone||(x.it?phoneIn(infoOf(x.it)):"")):phoneIn(infoOf(x.it));
+    const ph=x.k==="s"?stopPhone(x.s,x.it):phoneIn(infoOf(x.it));
     const call=ph?`<a class="btn" href="tel:${ph}">📞 Gọi ${ph.slice(-3)}</a>`:"";
     if(x.k==="s"){const s=x.s;
       return `<article class="item"><div class="nm">${esc(s.name||"Khách")}</div><div class="info">${esc(s.addr)}</div>
         <span class="tag so">Đơn hôm nay · ${s.done?"đã giao":"số "+numOf.get(s.id)}</span>
         <div class="acts"><button type="button" data-a="goStop" data-id="${esc(s.id)}">Xem trong tuyến</button>${call}<a class="btn pri" href="${esc(dirUrl(s))}" target="_blank" rel="noopener">Chỉ đường</a></div></article>`}
     const it=x.it,u=mapUrl(it);
-    const info=esc(fixPhones(infoOf(it))||"(Chưa ghi thông tin)").replace(/(?<![\d.])0\d{9,10}(?!\d)/g,m=>`<a href="tel:${m}">${m}</a>`);
+    const info=esc(fixPhones(infoOf(it))||"(Chưa ghi thông tin)").replace(/(?<![\d.])0\d{9}(?!\d)/g,m=>`<a href="tel:${m}">${m}</a>`);
     return `<article class="item"><div class="info">${info}</div><span class="tag">Sổ khách</span>
       <div class="acts">${call}${u?`<a class="btn pri" href="${esc(u)}" target="_blank" rel="noopener">${it.lat!=null?"Mở Google Maps":"Tìm trên Google Maps"}</a>`:""}</div></article>`;
   }).join(""):`<div class="empty">Chưa thấy khách nào gần giống. Gõ ít chữ hơn hoặc thử tên đường.</div>`);
