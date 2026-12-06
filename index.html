@@ -108,8 +108,8 @@ h2{font-size:18px;margin:0 0 8px;font-weight:800}
 <form class="card" id="f" autocomplete="off">
   <label for="info" style="margin-top:0">Thông tin khách</label>
   <textarea id="info" placeholder="Chị Lan, 12 Lê Lợi P. Bến Nghé. Hẻm cổng xanh, gọi trước 10 phút."></textarea>
-  <div class="row"><button type="button" id="micPhone" hidden>🎤 Nói số điện thoại</button></div>
-  <p id="micMsg" class="msg"></p>
+  <div class="row"><button type="button" id="pastePhone">📋 Dán số điện thoại</button></div>
+  <p id="phoneMsg" class="msg"></p>
   <label for="loc">Vị trí Google Maps <span class="msg" style="font-weight:400">(tự lấy khi bạn nhập và lưu)</span></label>
   <input id="loc" placeholder="Để trống là tự lấy, hoặc dán tọa độ / link Maps">
   <p id="locmsg" class="msg"></p>
@@ -276,73 +276,24 @@ const tidyInfo=()=>{const el=$("info"),v=fixPhones(el.value);if(v!==el.value) el
 $("info").addEventListener("input",e=>{if(e.inputType==="insertFromPaste"||e.inputType==="insertReplacementText") tidyInfo()});
 $("info").addEventListener("blur",tidyInfo);
 
-/* ---- say the phone number: Vietnamese speech → digits ---- */
-const DIG={khong:"0",linh:"0",le:"0",mot:"1",hai:"2",ba:"3",bon:"4",tu:"4",nam:"5",lam:"5",sau:"6",bay:"7",tam:"8",chin:"9"};
-function spokenDigits(text){
-  const raw=String(text||"").toLowerCase().normalize("NFC").split(/[^\p{L}\d]+/u).filter(Boolean);
-  const t=raw.map(norm);
-  let out="",lastWord=false;
-  for(let i=0;i<t.length;i++){
-    const w=t[i];
-    if(/^\d+$/.test(w)){out+=w;lastWord=false;continue}
-    if(w==="muoi"){                                   /* "ba mươi tư" = 34, "mười hai" = 12, "năm mươi" = 50 */
-      if(raw[i]==="mười"||!lastWord) out+="1";        /* "mười" (ten) starts a new number; "mươi" multiplies the digit before */
-      const nx=t[i+1];
-      if(nx&&DIG[nx]&&nx!=="khong"){out+=DIG[nx];i++}else out+="0";
-      lastWord=false;continue;
-    }
-    if(DIG[w]!=null){out+=DIG[w];lastWord=true;continue}
-    lastWord=false;
-  }
-  return out;
-}
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+/* ---- phone numbers by pasting: the button reads the copied text; if the phone won't allow that, paste into a box ---- */
 const isPhone=d=>/^0\d{9,10}$/.test(d);
 const phoneIn=s=>{const m=fixPhones(s||"").match(/(?<![\d.])0\d{9,10}(?!\d)/);return m?m[0]:""};
-let curRec=null;
-/* listen once; resolves {phone, digits, heard} or {err} */
-function listenPhone(){
-  return new Promise(res=>{
-    if(!SR){res({err:"none"});return}
-    const rec=new SR();rec.lang="vi-VN";rec.interimResults=false;rec.maxAlternatives=5;
-    let out=null;
-    rec.onresult=e=>{
-      const alts=[...e.results[0]].map(a=>a.transcript);
-      /* pick the hearing that gives a proper phone number (10 digits, starting with 0) */
-      let best="",heard=alts[0]||"";
-      for(const a of alts){let d=spokenDigits(a);if(d.length===9&&d[0]!=="0")d="0"+d;if(isPhone(d)){best=d;heard=a;break}if(d.length>best.length)best=d}
-      out={phone:isPhone(best)?best:"",digits:best,heard};
-    };
-    rec.onerror=e=>{out=out||{err:e.error}};
-    rec.onend=()=>{curRec=null;res(out||{err:"no-speech"})};
-    curRec=rec;
-    try{rec.start()}catch(err){curRec=null;res({err:"start"})}
-  });
-}
-const micErr=r=>r.err==="not-allowed"||r.err==="service-not-allowed"?"Chrome đang chặn micro: bấm biểu tượng bên trái địa chỉ web, chọn Quyền, Micrô, Cho phép."
-  :r.err==="no-speech"?"Không nghe thấy gì, bấm nói lại.":r.err==="network"?"Nhận giọng nói cần mạng, kiểm tra mạng rồi thử lại."
-  :r.err?"Không nghe được, thử lại.":`Nghe được "${r.heard}"${r.digits?` (${r.digits.length} số)`:""}. Số điện thoại cần 10 số.`;
-/* speech first; if it fails or the number is incomplete, let the shipper type / fix it */
-async function askPhone(){
-  const r=SR?await listenPhone():{err:"none"};
-  if(r.phone) return {phone:r.phone};
-  if(r.err==="aborted") return {};
-  const typed=prompt((r.err==="none"?"":micErr(r)+"\n")+"Nhập số điện thoại:",r.digits||"");
-  if(typed==null) return {};
-  const d=fixPhones(typed.trim()).replace(/\D/g,"");
-  return isPhone(d)?{phone:d}:{msg:"Số điện thoại cần 10 số, bắt đầu bằng 0."};
+/* {phone} when the clipboard holds a phone number, {empty:true} when it holds something else, null when not allowed */
+async function clipPhone(){
+  try{if(!navigator.clipboard||!navigator.clipboard.readText) return null;const t=await navigator.clipboard.readText();const p=phoneIn(t);return p?{phone:p}:{empty:true}}
+  catch(e){return null}
 }
 {
-  const btn=$("micPhone"),mm=$("micMsg");btn.hidden=false;
-  if(!SR) btn.textContent="📞 Thêm số điện thoại";
+  const btn=$("pastePhone"),mm=$("phoneMsg");
   btn.addEventListener("click",async()=>{
-    if(curRec){curRec.stop();return}
-    if(SR){btn.textContent="🔴 Đang nghe… bấm để dừng";mm.className="msg";mm.textContent="Đọc từng số, ví dụ: không chín một hai, ba bốn năm, sáu bảy tám."}
-    const r=await askPhone();
-    btn.textContent=SR?"🎤 Nói số điện thoại":"📞 Thêm số điện thoại";
-    if(r.phone){const el=$("info"),v=el.value.replace(/\s+$/,"");el.value=(v?v+"\n":"")+"SĐT "+r.phone;mm.className="msg ok";mm.textContent="✓ Đã thêm "+r.phone;prefetch()}
-    else if(r.msg){mm.className="msg bad";mm.textContent=r.msg}
-    else{mm.className="msg";mm.textContent=""}
+    const r=await clipPhone();
+    if(r&&r.phone){const el=$("info"),v=el.value.replace(/\s+$/,"");
+      if(!fixPhones(v).includes(r.phone)) el.value=(v?v+"\n":"")+"SĐT "+r.phone;
+      mm.className="msg ok";mm.textContent="✓ Đã thêm "+r.phone;prefetch();return}
+    mm.className="msg bad";
+    mm.textContent=r&&r.empty?"Chưa copy số điện thoại. Copy số rồi bấm lại, hoặc nhấn giữ ô Thông tin khách và chọn Dán.":"Nhấn giữ ô Thông tin khách và chọn Dán, số sẽ tự gộp lại.";
+    $("info").focus();
   });
 }
 
@@ -466,7 +417,8 @@ function renderShift(){
     return `<div class="stop${s.done?" done":""}"><div class="num">${num}</div><div>
       <div class="nm">${esc(s.name||"Khách")}</div><div class="info">${esc(s.addr)}</div>${tag}${note}
       ${s.ask?`<div class="msg bad">${esc(s.why||"")}</div><div class="paste"><button type="button" class="pri" data-a="gpsRetry" data-id="${esc(s.id)}">Thử lại GPS</button><input data-paste="${esc(s.id)}" placeholder="Dán vị trí Google Maps (không bắt buộc)"><button type="button" data-a="pasteOk" data-id="${esc(s.id)}">Lưu</button><button type="button" data-a="pasteSkip" data-id="${esc(s.id)}">Bỏ qua</button></div>`:""}
-      <div class="acts">${s.done?`<button type="button" data-a="undo" data-id="${esc(s.id)}">Chưa giao</button>${call}`:`<a class="btn" href="${esc(dir)}" target="_blank" rel="noopener">Chỉ đường</a>${call||`<button type="button" data-a="phone" data-id="${esc(s.id)}">${SR?"🎤 Thêm SĐT":"📞 Thêm SĐT"}</button>`}<button type="button" class="pri" data-a="done" data-id="${esc(s.id)}">Đã giao</button>`}</div>
+      ${s.phoneBox&&!call?`<div class="paste"><input data-phone="${esc(s.id)}" inputmode="tel" placeholder="Nhấn giữ ô này, chọn Dán số"><button type="button" class="pri" data-a="phoneOk" data-id="${esc(s.id)}">Lưu</button><button type="button" data-a="phoneCancel" data-id="${esc(s.id)}">Hủy</button></div>`:""}
+      <div class="acts">${s.done?`<button type="button" data-a="undo" data-id="${esc(s.id)}">Chưa giao</button>${call}`:`<a class="btn" href="${esc(dir)}" target="_blank" rel="noopener">Chỉ đường</a>${call||`<button type="button" data-a="phone" data-id="${esc(s.id)}">📋 Dán SĐT</button>`}<button type="button" class="pri" data-a="done" data-id="${esc(s.id)}">Đã giao</button>`}</div>
     </div></div>`}).join("");
 }
 
@@ -482,6 +434,21 @@ async function rememberStop(s,loc){
   await putItem(it);
 }
 
+/* save the phone on this order and in the customer's page of the book, so every later shift shows Gọi for them */
+async function savePhone(s,phone){
+  s.phone=phone;s.phoneBox=false;
+  await rememberStop(s,null);
+  const it=items.find(x=>x.id===s.itemId);
+  if(it&&!fixPhones(infoOf(it)).includes(phone)){const info=fixPhones(infoOf(it)).split("\n").filter(l=>!isPhoneLine(l)).join("\n");await putItem({...it,info:info+"\nSĐT "+phone})}
+  toast("Đã lưu số "+phone+" vào sổ khách");
+}
+/* pasting into the box saves at once, no extra tap */
+$("stops").addEventListener("input",async e=>{
+  const inp=e.target.closest("[data-phone]");if(!inp||!shift) return;
+  const p=phoneIn(inp.value);if(!p) return;
+  const s=shift.stops.find(x=>x.id===inp.dataset.phone);if(!s) return;
+  await savePhone(s,p);saveShift();renderShift();
+});
 $("stops").addEventListener("click",async e=>{
   const b=e.target.closest("button[data-a]"); if(!b||!shift) return;
   const s=shift.stops.find(x=>x.id===b.dataset.id); if(!s) return;
@@ -494,18 +461,15 @@ $("stops").addEventListener("click",async e=>{
       if(p){await rememberStop(s,p);toast("Đã giao, đã lưu vị trí nhà khách")}
       else{await rememberStop(s,null);s.ask=true;s.why=gpsWhy();toast("Đã giao, nhưng chưa lấy được vị trí")}}
   } else if(a==="phone"){
-    if(curRec){curRec.stop();return}
-    if(SR) b.textContent="🔴 Đang nghe…";
-    const r=await askPhone();
-    if(r.phone){
-      s.phone=r.phone;
-      /* write it into the customer's page in the book, so every later shift shows Gọi for them */
-      await rememberStop(s,null);
-      const it=items.find(x=>x.id===s.itemId);
-      if(it&&!infoOf(it).includes(r.phone)){const info=fixPhones(infoOf(it)).split("\n").filter(l=>!isPhoneLine(l)).join("\n");await putItem({...it,info:info+"\nSĐT "+r.phone})}
-      toast("Đã lưu số "+r.phone+" vào sổ khách");
-    } else if(r.msg) toast(r.msg);
-  } else if(a==="undo"){s.done=false;s.ask=false}
+    const r=await clipPhone();
+    if(r&&r.phone){await savePhone(s,r.phone)}
+    else{s.phoneBox=true;if(r&&r.empty) toast("Chưa copy số điện thoại, hãy dán vào ô")}
+  } else if(a==="phoneOk"){
+    const inp=document.querySelector(`[data-phone="${CSS.escape(s.id)}"]`),p=phoneIn(inp&&inp.value);
+    if(!p){toast("Số điện thoại cần 10 số, bắt đầu bằng 0");return}
+    await savePhone(s,p);
+  } else if(a==="phoneCancel"){s.phoneBox=false}
+  else if(a==="undo"){s.done=false;s.ask=false}
   else if(a==="pasteOk"){const inp=document.querySelector(`[data-paste="${CSS.escape(s.id)}"]`),p=parseLoc(inp&&inp.value);
     if(!p){toast("Chưa đọc được vị trí, thử copy lại từ Google Maps");return}
     await rememberStop(s,p);s.ask=false;toast("Đã lưu vị trí vào sổ")}
@@ -513,6 +477,7 @@ $("stops").addEventListener("click",async e=>{
   else if(a==="gpsRetry"){b.disabled=true;b.textContent="Đang lấy vị trí…";const p=await getPos(true);
     if(p){await rememberStop(s,p);s.ask=false;toast(`Đã lưu vị trí (sai số khoảng ${p.acc} m)`)}else{s.why=gpsWhy();toast("Vẫn chưa lấy được vị trí")}}
   saveShift();renderShift();
+  if(s.phoneBox){const i=document.querySelector(`[data-phone="${CSS.escape(s.id)}"]`);if(i)i.focus()}
 });
 
 $("reRoute").addEventListener("click",async()=>{
