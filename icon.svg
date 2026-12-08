@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#22a556"/>
+      <stop offset="1" stop-color="#0e632e"/>
+    </linearGradient>
+    <linearGradient id="box" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7b84a"/>
+      <stop offset="1" stop-color="#e08c18"/>
+    </linearGradient>
+  </defs>
+  <!-- full-bleed background so the maskable crop stays clean -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <!-- soft ground shadow under the pin tip -->
+  <ellipse cx="272" cy="418" rx="58" ry="12" fill="#000" fill-opacity=".18"/>
+  <!-- dotted route coming in from the left -->
+  <path d="M150 386 C 180 420, 222 420, 250 404" fill="none" stroke="#ffffff" stroke-opacity=".7" stroke-width="13" stroke-linecap="round" stroke-dasharray="1 28"/>
+  <circle cx="150" cy="386" r="15" fill="#ffffff"/>
+  <!-- map pin, head centred at (272,206) -->
+  <path d="M272 92c-64 0-114 50-114 112 0 84 114 204 114 204s114-120 114-204c0-62-50-112-114-112z" fill="#ffffff"/>
+  <!-- parcel inside the pin -->
+  <g transform="translate(272 204)">
+    <path d="M-54 -28 L0 -53 L54 -28 L54 32 L0 57 L-54 32 Z" fill="url(#box)"/>
+    <path d="M-54 -28 L0 -3 L54 -28 L0 -53 Z" fill="#ffd57f"/>
+    <path d="M0 -3 L0 57" stroke="#b5700d" stroke-width="4"/>
+    <path d="M-27 -40 L27 -15 L27 8" fill="none" stroke="#fff4d8" stroke-width="12" stroke-linejoin="round"/>
+  </g>
+</svg>
