@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Sổ điểm giao</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap" rel="stylesheet">
@@ -19,7 +19,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
-.wrap{max-width:640px;margin:0 auto;padding:12px max(4vw,14px) 60px}
+.wrap{max-width:640px;margin:0 auto;padding:12px max(4vw,14px) calc(96px + env(safe-area-inset-bottom,0px))}
 h1{font-size:clamp(24px,6vw,30px);line-height:1.05;margin:4px 0 12px;font-weight:800}
 .tabs{display:flex;gap:6px;margin-bottom:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px}
 .tabs button{flex:1;border:0;background:none;min-height:44px}
@@ -45,7 +45,8 @@ h2{font-size:18px;margin:0 0 8px;font-weight:800}
 .acts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}.acts>*{flex:1 1 auto;font-size:14px;min-height:44px;padding:8px}
 .del{color:var(--warn)}
 .empty{text-align:center;color:var(--mute);padding:24px 10px}
-.search{margin-bottom:12px;border-color:var(--acc);border-width:2px;background:var(--card);font-weight:600}
+/* search floats at the bottom, in thumb reach, and stays put while the page scrolls */
+.search{position:fixed;z-index:5;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px));width:min(612px,calc(100% - 2*max(4vw,14px)));min-height:52px;margin:0;border-color:var(--acc);border-width:2px;border-radius:999px;padding:12px 18px;background:var(--card);font-weight:600;box-shadow:0 6px 20px rgb(0 0 0/.28)}
 .flash{outline:3px solid var(--acc);outline-offset:2px}
 .drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:2px dashed var(--acc);background:var(--soft);border-radius:14px;padding:22px 12px;text-align:center;cursor:pointer;font-weight:700;min-height:110px}
 .drop small{font-weight:400;color:var(--mute);font-size:13px}
@@ -61,7 +62,7 @@ h2{font-size:18px;margin:0 0 8px;font-weight:800}
 .paste{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.paste input{flex:1 1 180px}
 .modal{position:fixed;inset:0;background:rgb(0 0 0/.5);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
 .modal.on{display:flex}.modal .card{max-width:400px;width:100%}
-.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20;max-width:90vw;text-align:center}
+.toast{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--card);padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20;max-width:90vw;text-align:center}
 .toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
 </style>
@@ -76,7 +77,7 @@ h2{font-size:18px;margin:0 0 8px;font-weight:800}
 
 <!-- ============ CA HÔM NAY ============ -->
 <section id="vShift">
-  <input id="q2" class="search" type="search" placeholder="🔍 Tìm khách: đơn hôm nay và sổ khách" autocomplete="off">
+  <input id="q2" class="search" type="search" placeholder="🔍 Tìm khách: tên, địa chỉ, SĐT" aria-label="Tìm khách trong đơn hôm nay và sổ khách" autocomplete="off">
   <div id="q2res" hidden></div>
   <div class="card" id="scanCard">
     <label class="drop" id="dropLbl">📷 Tải ảnh đơn lên
@@ -101,7 +102,7 @@ h2{font-size:18px;margin:0 0 8px;font-weight:800}
 
 <!-- ============ SỔ KHÁCH ============ -->
 <section id="vBook" hidden>
-<input id="q" class="search" type="search" placeholder="🔍 Tìm khách: vài chữ tên, địa chỉ hoặc số điện thoại" autocomplete="off">
+<input id="q" class="search" type="search" placeholder="🔍 Tìm khách: tên, địa chỉ, SĐT" aria-label="Tìm khách trong sổ" autocomplete="off">
 <form class="card" id="f" autocomplete="off">
   <label for="info" style="margin-top:0">Thông tin khách</label>
   <textarea id="info" placeholder="Chị Lan, 12 Lê Lợi P. Bến Nghé. Hẻm cổng xanh, gọi trước 10 phút."></textarea>
@@ -351,7 +352,7 @@ $("list").addEventListener("click",e=>{
     $("f").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
   } else ask("Xóa khách này khỏi sổ? Không lấy lại được.","Xóa",()=>{removeItem(it.id);toast("Đã xóa")});
 });
-$("q").addEventListener("input",render);
+$("q").addEventListener("input",()=>{render();scrollTo(0,0)});
 
 /* ================= CA HÔM NAY ================= */
 let shift=null;
@@ -558,7 +559,7 @@ function renderFind(){
       <div class="acts">${call}${u?`<a class="btn pri" href="${esc(u)}" target="_blank" rel="noopener">${it.lat!=null?"Mở Google Maps":"Tìm trên Google Maps"}</a>`:""}</div></article>`;
   }).join(""):`<div class="empty">Chưa thấy khách nào gần giống. Gõ ít chữ hơn hoặc thử tên đường.</div>`);
 }
-$("q2").addEventListener("input",renderFind);
+$("q2").addEventListener("input",()=>{renderFind();scrollTo(0,0)});
 $("q2res").addEventListener("click",e=>{
   const b=e.target.closest("button[data-a=goStop]");if(!b) return;
   $("q2").value="";renderFind();
